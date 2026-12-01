@@ -13,6 +13,7 @@ import { invalid } from "../errors";
 import { saveAutomation, type Action, type Trigger } from "../platform/automations";
 import type { BaseSpec } from "../platform/spec";
 import { SYSTEM_TEMPLATES } from "./system-templates";
+import { INDUSTRY_SYSTEMS } from "./industry-systems";
 
 // ───────── Name-based spec ─────────
 type NCond = { field: string; op: string; value?: unknown };
@@ -220,10 +221,11 @@ const PORTAL_APP: AppSpec = {
   ],
 };
 
-export const APP_TEMPLATES: Record<string, { name: string; description: string; category: string; icon: string; color: string; base: () => BaseSpec; app: AppSpec }> = {
+export const APP_TEMPLATES: Record<string, { name: string; description: string; category: string; icon: string; color: string; base: () => BaseSpec; app: AppSpec; after?: (ctx: Ctx, baseId: string) => Promise<void> }> = {
   "agency-crm": { name: "Agency CRM", description: "Dashboard, pipeline, clients, projects, tasks, invoices and reports — with deal detail pages, actions and an automation.", category: "Apps", icon: "handshake", color: "blue", base: () => structuredClone(AGENCY_BASE), app: AGENCY_APP },
   "client-portal": { name: "Client Portal", description: "A published portal where each client sees only their own projects, deliverables and invoices and can send requests.", category: "Apps", icon: "users", color: "teal", base: () => structuredClone(PORTAL_BASE), app: PORTAL_APP },
   ...SYSTEM_TEMPLATES,
+  ...INDUSTRY_SYSTEMS,
 };
 
 /** Build base + automations + app from a template, publish v1. One code path for every template (and AI plans). */
@@ -234,5 +236,8 @@ export async function createSystem(ctx: Ctx, base: BaseSpec, app: AppSpec, opts:
 }
 export async function createAppFromTemplate(ctx: Ctx, key: string) {
   const t = APP_TEMPLATES[key]; if (!t) throw invalid("Unknown app template.");
-  return createSystem(ctx, t.base(), t.app, { templateKey: key });
+  const r = await createSystem(ctx, t.base(), t.app, { templateKey: key });
+  // Industry systems configure forms, conditional counts and approval workflows after the base exists.
+  if (t.after) await t.after(ctx, (r as { baseId: string }).baseId);
+  return r;
 }
