@@ -37,13 +37,30 @@ MCP lets Claude, ChatGPT and other clients **use Bang On OS as a tool inside the
 plans. It does **not** give Bang On OS background inference: scheduled agents and automations need the ChatGPT
 plan connection, a private model, or an opted-in metered API.
 
+## The AI Connections screen (Settings → AI Connections)
+Each provider card keeps three lanes apart: **use Bang On OS inside the provider's own app** (MCP, with
+copyable setup for Claude.ai/Desktop, Claude Code, ChatGPT, Gemini CLI, Cursor and others, plus a server
+check), **let Bang On OS call the provider directly** (the ChatGPT plan when OpenAI approves the installation,
+otherwise an optional pay-per-use key), and a **private model** you host. The top shows which connection runs
+background AI (AI fields, automations, agents), or that they're waiting.
+
+- **Organisation keys**: owners can paste their own API key. It's checked by listing models (nothing is
+  billed), stored encrypted (needs `SECRET_ENCRYPTION_KEY`), shown only by its last 4 characters, and used
+  only when the owner also allows pay-per-use. Operators can turn this off with `DISABLE_ORG_API_KEYS=true`.
+- **Routing**: owners order the connections; Bang On OS skips any that can't do a job (e.g. PDFs).
+- **External task execution**: when no direct connection is available, agent tasks wait. A person can take a
+  task from Claude, ChatGPT or another MCP client (`claim_agent_task`), work with the read tools (changes become
+  approvals) and submit the result (`submit_agent_task_result`), which arrives for human review. Claims expire
+  after 30 minutes and go back to the queue, so work can continue with any authorised provider.
+
 ## Metered APIs: two switches
 
 A metered provider is used only when **both** of these are true:
 
-1. **Operator enablement:** `ENABLE_METERED_AI=true`. The legacy setting `AI_PROVIDER=anthropic`, which
+1. **A key:** the organisation's own key (added by an owner), or the operator's key when the operator set
+   `ENABLE_METERED_AI=true`. The legacy setting `AI_PROVIDER=anthropic`, which
    `install.sh` option 2 writes, also counts.
-2. **Owner opt-in:** an organisation owner ticks "Allow pay-per-use" in Settings → AI & external clients.
+2. **Owner opt-in:** an organisation owner ticks "Allow pay-per-use" in Settings → AI Connections.
 
 `AI_PROVIDER=local` disables both metered providers and the ChatGPT plan. `AI_PROVIDER=off`, or an owner
 switching AI off, disables everything.

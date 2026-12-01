@@ -126,7 +126,10 @@ The tracker does not yet record a verified V1 production deployment.
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): system shape, tenancy and security, AI router, MCP, automations, agents, architect, packages
 - [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md): Docker install, first-run setup, configuration, jobs, backups, upgrades
-- [`docs/AI_PROVIDERS.md`](docs/AI_PROVIDERS.md): AI provider matrix and eligibility
+- [`docs/FORMS.md`](docs/FORMS.md): Forms Studio — access, relational questions, line items, signed links, security
+- [`docs/RELATIONSHIPS.md`](docs/RELATIONSHIPS.md): cardinality, conditional roll-ups, shared datasets, duplicates and suggestions
+- [`docs/EMAIL.md`](docs/EMAIL.md): transactional email configuration
+- [`docs/AI_PROVIDERS.md`](docs/AI_PROVIDERS.md): AI Connections, provider matrix and eligibility
 - [`docs/MCP.md`](docs/MCP.md): connecting external AI clients over MCP
 - [`docs/API.md`](docs/API.md): REST API v2
 - [`docs/MIGRATION.md`](docs/MIGRATION.md) and [`docs/AIRTABLE_PACK_IMPORT.md`](docs/AIRTABLE_PACK_IMPORT.md): moving data in from Airtable and spreadsheets
