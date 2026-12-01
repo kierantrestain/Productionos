@@ -33,7 +33,9 @@ jobs:
       - run: pnpm build
       - name: E2E (Playwright)
         run: |
-          npx playwright install --with-deps chromium
+          # Ubuntu mirrors occasionally time out; retry the browser + system dependency install.
+          ok=0; for i in 1 2 3; do if npx playwright install --with-deps chromium; then ok=1; break; fi; echo "install attempt $i failed, retrying"; sleep 30; done
+          [ "$ok" = 1 ] || { echo "Playwright browser install failed 3 times"; exit 1; }
           psql postgres://postgres:postgres@localhost:5432/postgres -c "create database productionos_e2e"
           DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e pnpm db:migrate
           DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e DEMO_PASSWORD=ci-demo-password pnpm db:seed:demo
