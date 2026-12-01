@@ -1,6 +1,6 @@
 {
   "name": "bang-on-os",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0",
   "private": true,
   "description": "Bang On OS — AI-native business operating system: databases, apps, automations, agents, reports and integrations without code.",
   "license": "UNLICENSED",

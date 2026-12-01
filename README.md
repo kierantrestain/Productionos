@@ -9,7 +9,7 @@ installation.
 > longer part of this repository. Its legacy tables were moved into the `legacy_production` Postgres schema
 > by migration `0016_bang_on_os_core.sql`, with no data deleted, and application code does not use them.
 
-Version: `1.0.0-rc.1` (`package.json`). Progress and verification evidence are tracked in
+Version: `1.0.0` (`package.json`). Progress and verification evidence are tracked in
 [`docs/V1_COMPLETION_TRACKER.md`](docs/V1_COMPLETION_TRACKER.md). Where this README and the tracker
 disagree, the tracker is authoritative.
 
