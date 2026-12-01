@@ -145,7 +145,7 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | lint | ✅ 0 errors |
 | Vitest | ✅ 213/213 (27 files) — baseline was 155 |
 | E2E (Playwright, production build, fresh demo seed) | ✅ 21/21 |
-| Intermittent failures investigated | platform.spec: test reloaded before the cell save finished (`networkidle` resolves immediately when already idle) → wait for the save response; grid now warns before unload while saving. agent-workforce: assertion matched "42" inside random UUIDs → word-boundary match |
+| Intermittent failures investigated | platform.spec: test reloaded before the cell save finished (`networkidle` resolves immediately when already idle) → wait for the save response; grid now warns before unload while saving. agent-workforce: assertion matched "42" inside random UUIDs → word-boundary match ux.spec (CI only, not reproducible locally in 8 repeats): new field column missing after create — a refresh can be overtaken by an older in-flight navigation payload → the grid now re-refreshes until the created field is present; CI uploads Playwright results on failure. CI run for c260bf5 failed on Ubuntu mirror timeouts while installing browser deps (infrastructure), re-run |
 
 ### External dependencies (not blockers for self-hosted or private-model use)
 - ChatGPT plan inference on the hosted service needs OpenAI to accept Bang On OS as a Sign in with ChatGPT client (`OPENAI_SIWC_CLIENT_ID`).

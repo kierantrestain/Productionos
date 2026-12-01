@@ -57,6 +57,15 @@ export function BaseApp({ data }: { data: BaseData }) {
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Warn before leaving while a cell save is still on its way to the server (a reload would cancel it).
   const savesInFlight = useRef(0);
+  // A refresh can be overtaken by an older in-flight navigation payload. After creating a field, keep
+  // refreshing (a few times) until the server data actually contains it, so the new column always appears.
+  const [awaitField, setAwaitField] = useState<{ id: string; tries: number } | null>(null);
+  useEffect(() => {
+    if (!awaitField) return;
+    if (data.allFields.some((f) => f.id === awaitField.id) || awaitField.tries >= 4) { setAwaitField(null); return; }
+    const t = setTimeout(() => { setAwaitField((a) => (a ? { ...a, tries: a.tries + 1 } : a)); router.refresh(); }, 600);
+    return () => clearTimeout(t);
+  }, [awaitField, data.allFields, router]);
   useEffect(() => {
     const h = (e: BeforeUnloadEvent) => { if (savesInFlight.current > 0) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", h); return () => window.removeEventListener("beforeunload", h);
@@ -247,7 +256,7 @@ export function BaseApp({ data }: { data: BaseData }) {
         </main>
       </div>
 
-      {fieldDlg && <FieldDialog data={data} field={fieldDlg.field} afterFieldId={fieldDlg.after} initialType={fieldDlg.type} initialLinkTableId={fieldDlg.linkTableId} initialOptions={fieldDlg.preset} onClose={() => setFieldDlg(null)} onSaved={() => { setFieldDlg(null); router.refresh(); }} />}
+      {fieldDlg && <FieldDialog data={data} field={fieldDlg.field} afterFieldId={fieldDlg.after} initialType={fieldDlg.type} initialLinkTableId={fieldDlg.linkTableId} initialOptions={fieldDlg.preset} onClose={() => setFieldDlg(null)} onSaved={(id) => { setFieldDlg(null); if (id) setAwaitField({ id, tries: 0 }); router.refresh(); }} />}
       {recordId && <RecordDialog data={data} recordId={recordId} ids={ids} onNavigate={setRecordId} onClose={() => { setRecordId(null); reload(); }}
         onEdit={(rid, fid, v, before) => onEdit([{ recordId: rid, fieldId: fid, value: v, before }])} onDelete={(id) => deleteRows([id])} onAiFill={aiFill} />}
       <ImportDialog isOpen={importOpen} onClose={() => setImportOpen(false)} baseId={data.base.id} />

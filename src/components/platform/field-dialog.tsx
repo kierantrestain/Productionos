@@ -13,7 +13,7 @@ const GROUPS: Record<string, string> = { basic: "Basic", choice: "Choices", date
 const inp: React.CSSProperties = { width: "100%", height: 34, border: "1px solid var(--color-border)", borderRadius: 6, background: "var(--color-background-surface)", color: "var(--color-text-primary)", font: "inherit", padding: "0 10px" };
 const lbl: React.CSSProperties = { display: "block", fontSize: 12, fontWeight: 600, color: "var(--color-text-secondary)", margin: "12px 0 4px" };
 
-export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initialType, initialLinkTableId, initialOptions }: { data: BaseData; field: ClientField | null; afterFieldId?: string; onClose: () => void; onSaved: () => void; initialType?: FieldType; initialLinkTableId?: string; initialOptions?: FieldOptions }) {
+export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initialType, initialLinkTableId, initialOptions }: { data: BaseData; field: ClientField | null; afterFieldId?: string; onClose: () => void; onSaved: (createdId?: string) => void; initialType?: FieldType; initialLinkTableId?: string; initialOptions?: FieldOptions }) {
   const editing = !!field;
   const tableFields = data.baseFields.filter((f) => f.tableId === data.table.id);
   const [name, setName] = useState(field?.name ?? (initialLinkTableId ? data.tables.find((t) => t.id === initialLinkTableId)?.name ?? "" : ""));
@@ -56,7 +56,7 @@ export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initi
       : await createFieldAction(data.table.id, { name: name || FIELD_META[type].label, type, options, description: description || null, afterFieldId });
     if (!r.ok) { setErr(r.error); return; }
     if (!editing && (perm.edit || perm.hiddenBelow) && r.data?.id) await updateFieldAction(r.data.id, { permissions });
-    onSaved();
+    onSaved(editing ? undefined : r.data?.id);
   };
 
   const typeLocked = editing && field!.type === "link";

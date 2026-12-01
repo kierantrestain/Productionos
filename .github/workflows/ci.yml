@@ -38,3 +38,7 @@ jobs:
           DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e pnpm db:migrate
           DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e DEMO_PASSWORD=ci-demo-password pnpm db:seed:demo
           DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e DEMO_PASSWORD=ci-demo-password SIGNUP_MODE=open pnpm test:e2e
+      - name: Upload Playwright results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: playwright-results, path: test-results/, retention-days: 7 }
