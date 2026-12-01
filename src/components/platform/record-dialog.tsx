@@ -6,6 +6,7 @@ import { ChevronUp, ChevronDown, X, Trash2, MessageSquare, History, Lock, Sparkl
 import { isComputed } from "@/lib/platform/fields";
 import { addCommentAction, clickButtonAction, deleteCommentAction, recordDetailAction, recordSharesAction, shareRecordAction, unshareRecordAction } from "@/app/platform-actions";
 import { CellEditor, CellView } from "./cells";
+import { RelatedPanels } from "./related-panels";
 import { FieldIcon } from "./icons";
 import type { BaseData, ClientField, ClientRow } from "./types";
 
@@ -97,6 +98,7 @@ export function RecordDialog({ data, recordId, ids, onNavigate, onClose, onEdit,
                 )}
               </div>
             ))}
+            {row && <RelatedPanels baseId={data.base.id} tableId={data.table.id} recordId={recordId} version={row.updatedAt} onChanged={load} />}
             {row && <p style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>Created {new Date(row.createdAt).toLocaleString("en-GB")} · Last modified {new Date(row.updatedAt).toLocaleString("en-GB")}</p>}
           </div>
           <aside style={{ width: 340, borderLeft: "1px solid var(--color-border)", display: "flex", flexDirection: "column", background: "var(--color-background-muted)" }}>

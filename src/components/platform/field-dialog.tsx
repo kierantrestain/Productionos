@@ -8,6 +8,7 @@ import { FUNCTION_NAMES, toDisplay } from "@/lib/platform/formula";
 import { createFieldAction, listAutomationsAction, previewFieldChangeAction, updateFieldAction } from "@/app/platform-actions";
 import { FieldIcon } from "./icons";
 import type { BaseData, ClientField } from "./types";
+import { tableViewsAction } from "@/app/relations-actions";
 
 const GROUPS: Record<string, string> = { basic: "Basic", choice: "Choices", date: "Date & time", relation: "Relationships", computed: "Calculated", advanced: "Advanced" };
 const inp: React.CSSProperties = { width: "100%", height: 34, border: "1px solid var(--color-border)", borderRadius: 6, background: "var(--color-background-surface)", color: "var(--color-text-primary)", font: "inherit", padding: "0 10px" };
@@ -27,6 +28,7 @@ export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initi
   const [perm, setPerm] = useState({ edit: field?.permissions?.edit ?? "", hiddenBelow: field?.permissions?.hiddenBelow ?? "" });
   const [err, setErr] = useState("");
   const set = (p: Partial<FieldOptions>) => setO((x) => ({ ...x, ...p }));
+  const [inverseSingle, setInverseSingle] = useState(false);
   const linkFields = tableFields.filter((f) => f.type === "link" && f.id !== field?.id);
   const linkedTableOf = (linkFieldId?: string) => data.allFields.find((f) => f.id === linkFieldId)?.options.linkedTableId;
   const targetFields = data.baseFields.filter((f) => f.tableId === linkedTableOf(o.linkFieldId));
@@ -53,7 +55,7 @@ export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initi
     const permissions = { ...(perm.edit ? { edit: perm.edit } : {}), ...(perm.hiddenBelow ? { hiddenBelow: perm.hiddenBelow } : {}) };
     const r = editing
       ? await updateFieldAction(field!.id, { name, ...(type !== field!.type ? { type } : {}), options, description: description || null, ...(data.can.schema ? { permissions } : {}) })
-      : await createFieldAction(data.table.id, { name: name || FIELD_META[type].label, type, options, description: description || null, afterFieldId });
+      : await createFieldAction(data.table.id, { name: name || FIELD_META[type].label, type, options, description: description || null, afterFieldId, ...(type === "link" ? { inverse: { singleRecord: inverseSingle } } : {}) });
     if (!r.ok) { setErr(r.error); return; }
     if (!editing && (perm.edit || perm.hiddenBelow) && r.data?.id) await updateFieldAction(r.data.id, { permissions });
     onSaved(editing ? undefined : r.data?.id);
@@ -103,7 +105,7 @@ export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initi
         <>
           <label style={lbl} htmlFor="fd-lt">Link to table</label>
           <select id="fd-lt" style={inp} disabled={editing} value={o.linkedTableId ?? ""} onChange={(e) => set({ linkedTableId: e.target.value })}><option value="">Choose a table…</option>{data.tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-          <label style={{ ...lbl, display: "flex", gap: 8, alignItems: "center", fontWeight: 400 }}><input type="checkbox" checked={!!o.singleRecord} onChange={(e) => set({ singleRecord: e.target.checked })} />Allow linking to only one record</label>
+          {o.linkedTableId && <LinkRelationship data={data} o={o} set={set} editing={editing} field={field} inverseSingle={inverseSingle} setInverseSingle={setInverseSingle} />}
           {!editing && <p style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>A matching link field is added to the other table automatically, and both stay in sync.</p>}
         </>
       )}
@@ -115,6 +117,7 @@ export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initi
             <label style={lbl} htmlFor="fd-tgt">{type === "lookup" ? "Field to look up" : "Field to summarise"}</label>
             <select id="fd-tgt" style={inp} value={o.targetFieldId ?? ""} onChange={(e) => set({ targetFieldId: e.target.value })}><option value="">Choose…</option>{targetFields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
           </>}
+          {o.linkFieldId && <RelationConditions fields={targetFields} o={o} set={set} />}
           {type === "rollup" && <><label style={lbl} htmlFor="fd-fn">Aggregation</label><select id="fd-fn" style={inp} value={o.rollupFn ?? "sum"} onChange={(e) => set({ rollupFn: e.target.value as FieldOptions["rollupFn"] })}>{ROLLUP_FNS.map((f) => <option key={f} value={f}>{f}</option>)}</select></>}
         </> : <p style={{ fontSize: 13, color: "var(--color-text-secondary)", marginTop: 10 }}>Add a link field to this table first — {FIELD_META[type].label.toLowerCase()} fields read values through a link.</p>
       )}
@@ -260,5 +263,59 @@ function ButtonConfig({ data, o, set }: { data: BaseData; o: FieldOptions; set: 
         </>
       )}
     </>
+  );
+}
+
+/** Link field: cardinality on both sides (in plain words), choice view, display fields and dynamic filter. */
+function LinkRelationship({ data, o, set, editing, field, inverseSingle, setInverseSingle }: { data: BaseData; o: FieldOptions; set: (p: Partial<FieldOptions>) => void; editing: boolean; field: ClientField | null; inverseSingle: boolean; setInverseSingle: (v: boolean) => void }) {
+  const target = data.tables.find((t) => t.id === o.linkedTableId);
+  const here = data.table.name.replace(/s$/, ""), there = (target?.name ?? "record").replace(/s$/, "");
+  const [views, setViews] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { if (o.linkedTableId) tableViewsAction(o.linkedTableId).then((r) => { if (r.ok) setViews(r.data); }); }, [o.linkedTableId]);
+  const targetFields = data.baseFields.filter((f) => f.tableId === o.linkedTableId);
+  const hereFields = data.baseFields.filter((f) => f.tableId === data.table.id && f.id !== field?.id);
+  const lbl2: React.CSSProperties = { display: "block", fontSize: 12, fontWeight: 600, color: "var(--color-text-secondary)", margin: "10px 0 4px" };
+  const inp2: React.CSSProperties = { width: "100%", height: 34, border: "1px solid var(--color-border)", borderRadius: 6, background: "var(--color-background-surface)", color: "var(--color-text-primary)", font: "inherit", padding: "0 8px" };
+  return (
+    <fieldset style={{ border: "1px solid var(--color-border)", borderRadius: 8, padding: "6px 12px 12px", marginTop: 10 }}>
+      <legend style={{ fontSize: 12, fontWeight: 700, padding: "0 4px" }}>Relationship</legend>
+      <label style={lbl2} htmlFor="fd-card-a">Each {here} links to</label>
+      <select id="fd-card-a" style={inp2} value={o.singleRecord ? "one" : "many"} onChange={(e) => set({ singleRecord: e.target.value === "one" })}><option value="many">many {target?.name ?? "records"}</option><option value="one">one {there}</option></select>
+      {!editing && <><label style={lbl2} htmlFor="fd-card-b">Each {there} links to</label>
+        <select id="fd-card-b" style={inp2} value={inverseSingle ? "one" : "many"} onChange={(e) => setInverseSingle(e.target.value === "one")}><option value="many">many {data.table.name}</option><option value="one">one {here}</option></select></>}
+      <p style={{ fontSize: 12, color: "var(--color-text-secondary)", margin: "6px 0 0" }}>{o.singleRecord && (editing || inverseSingle) ? "One-to-one" : o.singleRecord ? `Many-to-one: many ${data.table.name} can share one ${there}` : !editing && inverseSingle ? `One-to-many: each ${there} belongs to one ${here}` : "Many-to-many"}. Limits are enforced on every change.</p>
+      <label style={lbl2} htmlFor="fd-pv">Choose from</label>
+      <select id="fd-pv" style={inp2} value={o.pickerViewId ?? ""} onChange={(e) => set({ pickerViewId: e.target.value || undefined })}><option value="">All {target?.name ?? "records"}</option>{views.map((v) => <option key={v.id} value={v.id}>View: {v.name}</option>)}</select>
+      <label style={lbl2} htmlFor="fd-df">Show alongside the name (up to 3)</label>
+      <select id="fd-df" multiple size={Math.min(4, Math.max(2, targetFields.length))} style={{ ...inp2, height: "auto" }} value={o.displayFieldIds ?? []} onChange={(e) => set({ displayFieldIds: [...e.target.selectedOptions].map((x) => x.value).slice(0, 3) })}>{targetFields.filter((f) => f.id !== target?.primaryFieldId).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
+      <label style={lbl2}>Only offer {target?.name ?? "records"} whose…</label>
+      <div style={{ display: "flex", gap: 6 }}>
+        <select aria-label="Field in the linked table" style={inp2} value={o.pickerFilter?.fieldId ?? ""} onChange={(e) => set({ pickerFilter: e.target.value ? { fieldId: e.target.value, matchFieldId: o.pickerFilter?.matchFieldId ?? hereFields[0]?.id ?? "" } : undefined })}><option value="">(any)</option>{targetFields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
+        {o.pickerFilter && <select aria-label="matches this record's field" style={inp2} value={o.pickerFilter.matchFieldId} onChange={(e) => set({ pickerFilter: { ...o.pickerFilter!, matchFieldId: e.target.value } })}>{hereFields.map((f) => <option key={f.id} value={f.id}>matches this {here}&apos;s {f.name}</option>)}</select>}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Conditional lookup / rollup / count: only linked records matching these conditions. */
+function RelationConditions({ fields, o, set }: { fields: { id: string; name: string; type: string; options?: { choices?: unknown[] } }[]; o: FieldOptions; set: (p: Partial<FieldOptions>) => void }) {
+  const c = o.conditions ?? { conjunction: "and" as const, conditions: [] };
+  const upd = (next: typeof c) => set({ conditions: next.conditions.length ? next : undefined });
+  const inp2: React.CSSProperties = { height: 32, border: "1px solid var(--color-border)", borderRadius: 6, background: "var(--color-background-surface)", color: "var(--color-text-primary)", font: "inherit", padding: "0 6px", minWidth: 0 };
+  return (
+    <fieldset style={{ border: "1px solid var(--color-border)", borderRadius: 8, padding: "6px 12px 10px", marginTop: 10 }}>
+      <legend style={{ fontSize: 12, fontWeight: 700, padding: "0 4px" }}>Only include linked records where…</legend>
+      {c.conditions.length > 1 && <select aria-label="Match" style={{ ...inp2, marginBottom: 6 }} value={c.conjunction} onChange={(e) => upd({ ...c, conjunction: e.target.value as "and" })}><option value="and">all conditions match</option><option value="or">any condition matches</option></select>}
+      {c.conditions.map((x, i) => { const f = fields.find((y) => y.id === x.fieldId); const ch = (f?.options?.choices ?? []) as { id: string; name: string }[]; return (
+        <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: 4, marginBottom: 4 }}>
+          <select aria-label="Field" style={inp2} value={x.fieldId} onChange={(e) => upd({ ...c, conditions: c.conditions.map((y, j) => (j === i ? { ...y, fieldId: e.target.value } : y)) })}>{fields.map((ff) => <option key={ff.id} value={ff.id}>{ff.name}</option>)}</select>
+          <select aria-label="Condition" style={inp2} value={x.op} onChange={(e) => upd({ ...c, conditions: c.conditions.map((y, j) => (j === i ? { ...y, op: e.target.value } : y)) })}>{[["is", "is"], ["isNot", "is not"], ["contains", "contains"], ["isNotEmpty", "is not empty"], ["isEmpty", "is empty"], [">", "greater than"], ["<", "less than"], ["isChecked", "is ticked"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          {ch.length ? <select aria-label="Value" style={inp2} value={String(x.value ?? "")} onChange={(e) => upd({ ...c, conditions: c.conditions.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)) })}><option value="">Choose…</option>{ch.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}</select>
+            : <input aria-label="Value" style={inp2} defaultValue={String(x.value ?? "")} onBlur={(e) => upd({ ...c, conditions: c.conditions.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)) })} />}
+          <button type="button" className="p-tbtn" aria-label="Remove condition" onClick={() => upd({ ...c, conditions: c.conditions.filter((_, j) => j !== i) })}>×</button>
+        </div>); })}
+      <button type="button" className="p-tbtn" disabled={!fields.length} onClick={() => upd({ ...c, conditions: [...c.conditions, { fieldId: fields[0].id, op: "isNotEmpty" }] })}>+ Condition</button>
+      {!c.conditions.length && <p style={{ fontSize: 12, color: "var(--color-text-secondary)", margin: "6px 0 0" }}>No conditions: every linked record counts.</p>}
+    </fieldset>
   );
 }

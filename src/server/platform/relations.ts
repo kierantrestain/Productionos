@@ -66,7 +66,7 @@ export async function relatedRecords(ctx: Ctx, tableId: string, recordId: string
   const me = await runView(ctx, access.role, tableId, {}, { recordIds: [recordId], limit: 1 });
   const row = me.rows[0];
   if (!row) throw notFound();
-  const out: { fieldId: string; fieldName: string; tableId: string; tableName: string; inverseFieldId?: string; single: boolean; canCreate: boolean; columns: string[]; records: { id: string; title: string; cells: string[] }[] }[] = [];
+  const out: { fieldId: string; fieldName: string; tableId: string; tableName: string; primaryFieldId: string | null; inverseFieldId?: string; single: boolean; canCreate: boolean; columns: string[]; records: { id: string; title: string; cells: string[] }[] }[] = [];
   for (const f of me.fields.filter((x) => x.type === "link")) {
     const target = String(f.options.linkedTableId);
     const [tt] = await db.select().from(baseTables).where(and(eq(baseTables.id, target), isNull(baseTables.archivedAt))).limit(1);
@@ -77,7 +77,7 @@ export async function relatedRecords(ctx: Ctx, tableId: string, recordId: string
     const visibleFields = (r.fields as Lite[]).filter((x) => fieldVisible(tAccess.role, x) && x.id !== tt.primaryFieldId && x.id !== f.options.inverseFieldId);
     const cols = (f.options.displayFieldIds?.length ? f.options.displayFieldIds.map((id) => visibleFields.find((x) => x.id === id)).filter(Boolean) as Lite[] : visibleFields.filter((x) => !["link", "longText", "attachment", "aiText", "button"].includes(x.type)).slice(0, 3));
     out.push({
-      fieldId: f.id, fieldName: f.name, tableId: target, tableName: tt.name, inverseFieldId: f.options.inverseFieldId, single: !!f.options.singleRecord,
+      fieldId: f.id, fieldName: f.name, tableId: target, tableName: tt.name, primaryFieldId: tt.primaryFieldId, inverseFieldId: f.options.inverseFieldId, single: !!f.options.singleRecord,
       canCreate: atLeast(tAccess.role, tt.permissions?.create ?? "editor") && atLeast(access.role, f.permissions?.edit ?? "editor"),
       columns: cols.map((c) => c.name),
       records: r.rows.map((x) => ({ id: x.id, title: titleOf(r.fields as Lite[], tt.primaryFieldId, x.values), cells: cols.map((c) => cellText(c as never, x.values[c.id])) })),

@@ -34,3 +34,30 @@ export async function findDuplicatesAction(tableId: string, fieldIds: string[]) 
 export async function mergeRecordsAction(tableId: string, keepId: string, mergeIds: string[]) {
   return toResult(async () => { const r = await R.mergeRecords(await requireContext(), tableId, keepId, mergeIds); done(); return r; });
 }
+
+/** Inline creation from a link picker: a new record in the linked table with just its primary field. */
+export async function quickCreateLinkedAction(tableId: string, title: string) {
+  return toResult(async () => {
+    const ctx = await requireContext();
+    const { tableContext } = await import("@/server/platform/schema");
+    const { createRecords } = await import("@/server/platform/records");
+    const { table } = await tableContext(ctx, tableId);
+    if (!table.primaryFieldId) throw new Error("This table has no primary field.");
+    const [id] = await createRecords(ctx, tableId, [{ [table.primaryFieldId]: title.slice(0, 500) }]);
+    return { id };
+  });
+}
+
+/** Collaborative views of a table (for a link field's "choose from view" setting). */
+export async function tableViewsAction(tableId: string) {
+  return toResult(async () => {
+    const ctx = await requireContext();
+    const { tableContext } = await import("@/server/platform/schema");
+    await tableContext(ctx, tableId);
+    const { db } = await import("@/db");
+    const { baseViews } = await import("@/db/schema");
+    const { and, eq, isNull } = await import("drizzle-orm");
+    const rows = await db.select({ id: baseViews.id, name: baseViews.name, type: baseViews.type, owner: baseViews.ownerUserId }).from(baseViews).where(and(eq(baseViews.tableId, tableId), isNull(baseViews.archivedAt)));
+    return rows.filter((v) => !v.owner && v.type !== "form").map((v) => ({ id: v.id, name: v.name }));
+  });
+}

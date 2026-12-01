@@ -461,3 +461,25 @@
 .fd-settings h3 { font-size: 15px; font-weight: 700; margin: 0 0 10px; }
 .fd-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .fd-table th, .fd-table td { text-align: left; padding: 6px; border-bottom: 1px solid var(--color-border); }
+/* ── Related records ── */
+.rp-wrap { margin: 8px 0 16px; border-top: 1px solid var(--color-border); padding-top: 12px; }
+.rp-h { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; margin: 0 0 8px; }
+.rp-panel { border: 1px solid var(--color-border); border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+.rp-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: rgba(127,127,127,.06); font-size: 13px; }
+.rp-head span { color: var(--color-text-secondary); flex: 1; }
+.rp-add { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--color-border); }
+.rp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rp-table th, .rp-table td { text-align: left; padding: 6px 10px; border-top: 1px solid var(--color-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.rp-table th { font-weight: 600; color: var(--color-text-secondary); font-size: 12px; }
+.rp-empty { margin: 0; padding: 8px 10px; font-size: 13px; color: var(--color-text-secondary); }
+/* ── Relationship designer ── */
+.rd-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+.rd-canvas { flex: 1; overflow: auto; background-color: var(--color-background-muted); background-image: radial-gradient(rgba(127,127,127,.25) 1px, transparent 1px); background-size: 18px 18px; }
+.rd-table { cursor: grab; }
+.rd-table:active { cursor: grabbing; }
+.rd-side { position: absolute; right: 12px; top: 56px; width: 300px; max-height: calc(100% - 70px); overflow: auto; background: var(--color-background-card); border: 1px solid var(--color-border); border-radius: 10px; padding: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.12); }
+.rd-side h3 { font-size: 16px; font-weight: 700; margin: 0 0 4px; }
+.rd-side h4 { font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--color-text-secondary); margin: 14px 0 6px; display: flex; gap: 4px; align-items: center; }
+.rd-side ul { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; font-size: 13px; }
+.rp-table a { color: var(--color-accent); text-decoration: none; font-weight: 600; }
+.rp-table a:hover { text-decoration: underline; }

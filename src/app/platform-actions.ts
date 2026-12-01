@@ -45,7 +45,7 @@ export async function archiveTableAction(tableId: string) {
 }
 
 // ───────────── Fields ─────────────
-export async function createFieldAction(tableId: string, input: { name: string; type: FieldType; options?: FieldOptions; description?: string | null; afterFieldId?: string }) {
+export async function createFieldAction(tableId: string, input: { name: string; type: FieldType; options?: FieldOptions; description?: string | null; afterFieldId?: string; inverse?: { name?: string; singleRecord?: boolean } }) {
   return toResult(async () => { const f = await S.createField(await requireContext(), tableId, input); done(); return { id: f.id }; });
 }
 export async function updateFieldAction(fieldId: string, patch: Parameters<typeof S.updateField>[2]) {

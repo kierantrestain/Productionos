@@ -9,7 +9,7 @@ export interface BaseData {
   base: { id: string; name: string; color: string; icon: string; description: string | null };
   role: Role;
   me: { id: string; name: string };
-  tables: { id: string; name: string }[];
+  tables: { id: string; name: string; primaryFieldId?: string | null }[];
   table: { id: string; name: string; description: string | null; primaryFieldId: string | null; permissions: { create?: string; edit?: string; delete?: string; records?: { mode: "all" | "own" | "own_or_assigned"; assigneeFieldId?: string; appliesBelow?: string } } };
   allFields: ClientField[];       // every field of the table the caller may see (view-hidden ones included)
   views: ClientView[];
@@ -19,7 +19,7 @@ export interface BaseData {
   matched: number;          // rows matching the view (the grid loads the first page, then more on demand)
   commentCounts: Record<string, number>;
   collaborators: { id: string; name: string }[];
-  baseFields: { id: string; name: string; type: string; tableId: string }[]; // every visible field in the base (lookups, rollups, formulas)
+  baseFields: { id: string; name: string; type: string; tableId: string; options?: { choices?: unknown[] } }[]; // every visible field in the base (lookups, rollups, formulas)
   can: { create: boolean; edit: boolean; delete: boolean; comment: boolean; schema: boolean; collabViews: boolean };
   aiConfigured: boolean;
 }

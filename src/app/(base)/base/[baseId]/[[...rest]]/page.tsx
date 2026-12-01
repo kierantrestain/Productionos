@@ -41,13 +41,13 @@ export default async function BasePage({ params }: { params: Promise<{ baseId: s
   const data: BaseData = {
     base: { id: base.id, name: base.name, color: base.color ?? "blue", icon: base.icon ?? "grid", description: base.description ?? null },
     role, me: { id: ctx.userId, name: ctx.name },
-    tables: st.tables.map((t) => ({ id: t.id, name: t.name })),
+    tables: st.tables.map((t) => ({ id: t.id, name: t.name, primaryFieldId: t.primaryFieldId })),
     table: { id: table.id, name: table.name, description: table.description ?? null, primaryFieldId: table.primaryFieldId, permissions: perms },
     allFields: tFields.filter((f) => fieldVisible(role, asLite(f))).map((f) => ({ ...asLite(f), tableId: f.tableId, editable: fieldEditable(role, asLite(f)), isPrimary: f.id === table.primaryFieldId })),
     views: tViews.map(toView), view: toView(view),
     rows: result.rows, total: result.total, matched: result.matched, commentCounts: counts,
     collaborators: collabs,
-    baseFields: st.fields.filter((f) => fieldVisible(role, asLite(f))).map((f) => ({ id: f.id, name: f.name, type: f.type, tableId: f.tableId })),
+    baseFields: st.fields.filter((f) => fieldVisible(role, asLite(f))).map((f) => ({ id: f.id, name: f.name, type: f.type, tableId: f.tableId, options: { choices: (f.options as { choices?: unknown[] })?.choices } })),
     can: {
       create: atLeast(role, perms.create ?? "editor"), edit: atLeast(role, perms.edit ?? "editor"), delete: atLeast(role, perms.delete ?? "editor"),
       comment: atLeast(role, "commenter"), schema: atLeast(role, "creator"), collabViews: atLeast(role, "creator"),

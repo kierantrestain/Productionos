@@ -4,7 +4,8 @@ import { Check, Plus, X, Sparkles, Paperclip } from "lucide-react";
 import { COLORS, displayValue, newChoiceId, type SelectChoice } from "@/lib/platform/fields";
 import { cellText } from "@/lib/platform/cell-text";
 export { cellText };
-import { searchLinkAction, updateFieldAction } from "@/app/platform-actions";
+import { updateFieldAction } from "@/app/platform-actions";
+import { linkChoicesAction, quickCreateLinkedAction } from "@/app/relations-actions";
 import type { ClientField } from "./types";
 
 type Ref = { id: string; title?: string; name?: string };
@@ -164,29 +165,46 @@ function SelectEditor({ f, value, initial, canSchema, onCommit, onCancel }: Edit
   );
 }
 
-function LinkEditor({ f, value, onCommit, onCancel }: EditorProps) {
+function LinkEditor({ f, value, recordId, onCommit, onCancel }: EditorProps) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<Ref[]>((value as Ref[]) ?? []);
-  const [found, setFound] = useState<Ref[]>([]);
+  const [found, setFound] = useState<(Ref & { details?: string[] })[]>([]);
+  const [meta, setMeta] = useState<{ canCreate: boolean; tableName: string; filtered: boolean } | null>(null);
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => {
-    const t = setTimeout(async () => { const r = await searchLinkAction(f.options.linkedTableId!, q); if (r.ok) setFound(r.data); }, 150);
+    const t = setTimeout(async () => {
+      const r = await linkChoicesAction(f.id, recordId ?? null, q);
+      if (r.ok) { setFound(r.data.choices); setMeta({ canCreate: r.data.canCreate, tableName: r.data.tableName, filtered: r.data.filtered }); setErr(""); } else setErr(r.error);
+    }, 150);
     return () => clearTimeout(t);
-  }, [q, f.options.linkedTableId]);
+  }, [q, f.id, recordId]);
   const single = !!f.options.singleRecord;
   const pick = (r: Ref) => {
     if (single) { onCommit([r], null); return; }
     setSel((s) => (s.some((x) => x.id === r.id) ? s.filter((x) => x.id !== r.id) : [...s, r]));
   };
+  const createNew = async () => {
+    if (!q.trim() || !meta?.canCreate) return;
+    setBusy(true);
+    const r = await quickCreateLinkedAction(f.options.linkedTableId!, q.trim());
+    setBusy(false);
+    if (!r.ok) { setErr(r.error); return; }
+    pick({ id: r.data.id, title: q.trim() });
+    setQ("");
+  };
   const { active, onKeyDown } = useListKeys(found, pick, () => onCommit(sel, null));
   return (
-    <div style={{ width: 320 }}>
+    <div style={{ width: 360 }}>
       {!!sel.length && <div className="chips" style={{ flexWrap: "wrap", padding: "8px 8px 0" }}>{sel.map((r) => <span key={r.id} className="chip link">{r.title || "Unnamed"}<button type="button" aria-label={`Remove ${r.title}`} className="g-hmenu" style={{ opacity: 1, padding: 0 }} onMouseDown={(e) => { e.preventDefault(); setSel((s) => s.filter((x) => x.id !== r.id)); }}><X size={10} /></button></span>)}</div>}
-      <input autoFocus placeholder="Find a record" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown} aria-label={`Link ${f.name}`} />
+      <input autoFocus placeholder={`Find ${meta?.tableName ? meta.tableName.toLowerCase() : "a record"}…`} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown} aria-label={`Link ${f.name}`} />
+      {meta?.filtered && <div style={{ fontSize: 11, color: "var(--color-text-secondary)", padding: "0 10px 4px" }}>Showing only records allowed for this field</div>}
       <div className="g-list" role="listbox">
         {found.map((r, i) => <div key={r.id} role="option" aria-selected={sel.some((x) => x.id === r.id)} className="g-opt" data-active={i === active} onMouseDown={(e) => { e.preventDefault(); pick(r); }}>
-          <span style={{ width: 14 }}>{sel.some((x) => x.id === r.id) && <Check size={14} />}</span>{r.title || "Unnamed record"}</div>)}
+          <span style={{ width: 14 }}>{sel.some((x) => x.id === r.id) && <Check size={14} />}</span><span style={{ display: "grid" }}><span>{r.title || "Unnamed record"}</span>{r.details?.length ? <small style={{ color: "var(--color-text-secondary)" }}>{r.details.join(" · ")}</small> : null}</span></div>)}
         {!found.length && <div className="g-opt" style={{ color: "var(--color-text-secondary)" }}>No matching records</div>}
+        {meta?.canCreate && q.trim() && <div role="option" aria-selected={false} className="g-opt" style={{ color: "var(--color-accent)" }} onMouseDown={(e) => { e.preventDefault(); createNew(); }}>{busy ? "Creating…" : `+ Create “${q.trim()}” in ${meta.tableName}`}</div>}
       </div>
+      {err && <div role="alert" style={{ color: "var(--color-text-error)", fontSize: 12, padding: "0 10px" }}>{err}</div>}
       <div style={{ display: "flex", justifyContent: "flex-end", padding: "4px 8px 8px", gap: 6 }}>
         <button type="button" className="p-tbtn" onMouseDown={(e) => { e.preventDefault(); onCancel(); }}>Cancel</button>
         <button type="button" className="p-tbtn on-blue" onMouseDown={(e) => { e.preventDefault(); onCommit(sel, null); }}>Done</button>
