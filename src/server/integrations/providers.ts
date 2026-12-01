@@ -1,8 +1,6 @@
 /**
- * External provider adapters. Every adapter is DISABLED unless the provider is configured AND the
- * explicit enable flag is set. The legacy S'appening contract automation embedded a bearer token —
- * it is intentionally not present anywhere in this codebase; replacements come only from managed
- * environment secrets.
+ * Outbound mail adapter. DISABLED unless a provider is configured AND ENABLE_REAL_EMAIL=true.
+ * Credentials come only from managed environment secrets.
  *
  * A `test-sink` provider exists solely for automated tests (NODE_ENV=test). It never leaves the
  * process and is labelled as such in every record it produces.
@@ -14,14 +12,6 @@ export function mailStatus(): ProviderStatus {
   if (provider === "test-sink") return process.env.NODE_ENV === "test" ? { enabled: true, provider } : { enabled: false, provider, reason: "test-sink provider is only available in automated tests" };
   if (!provider || !process.env.MAIL_API_KEY) return { enabled: false, provider, reason: "No mail provider is configured" };
   if (process.env.ENABLE_REAL_EMAIL !== "true") return { enabled: false, provider, reason: "Real email is disabled (ENABLE_REAL_EMAIL is not true)" };
-  return { enabled: true, provider };
-}
-
-export function signingStatus(): ProviderStatus {
-  const provider = process.env.SIGNING_PROVIDER || null;
-  if (provider === "test-sink") return process.env.NODE_ENV === "test" ? { enabled: true, provider } : { enabled: false, provider, reason: "test-sink provider is only available in automated tests" };
-  if (!provider || !process.env.SIGNING_API_KEY) return { enabled: false, provider, reason: "No e-signature provider is configured" };
-  if (process.env.ENABLE_REAL_SIGNATURE_REQUESTS !== "true") return { enabled: false, provider, reason: "Live signature requests are disabled (ENABLE_REAL_SIGNATURE_REQUESTS is not true)" };
   return { enabled: true, provider };
 }
 
@@ -49,12 +39,4 @@ export async function sendMail(msg: { to: string; subject: string; body: string;
     return { providerMessageId: j.id };
   }
   throw new ProviderError(`Unsupported mail provider "${s.provider}"`, false);
-}
-
-export async function requestSignature(doc: { contractId: string; title: string; signerEmail: string; idempotencyKey: string }): Promise<{ providerRef: string }> {
-  const s = signingStatus();
-  if (!s.enabled) throw new ProviderError(s.reason ?? "Signing disabled", false);
-  if (s.provider === "test-sink") return { providerRef: `test-sink:${doc.idempotencyKey}` };
-  // A real provider (e.g. DocuSign, Dropbox Sign) must be integrated and contract-tested before enabling.
-  throw new ProviderError(`Signing provider "${s.provider}" has no verified adapter yet`, false);
 }

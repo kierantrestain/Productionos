@@ -22,9 +22,9 @@ const d = (offset: number) => new Date(Date.now() + offset * 864e5).toISOString(
 
 beforeAll(async () => {
   const org = await makeOrg("Hub");
-  owner = await asRole(await makeUser(org.id, "org_admin", { password: "original-password-123" }), "owner");
-  editor = await asRole(await makeUser(org.id, "production_manager"), "editor");
-  reader = await asRole(await makeUser(org.id, "crew"), "reader");
+  owner = await asRole(await makeUser(org.id, "owner", { password: "original-password-123" }), "owner");
+  editor = await asRole(await makeUser(org.id, "editor"), "editor");
+  reader = await asRole(await makeUser(org.id, "commenter"), "reader");
   const b = await createBase(owner, { name: "Ops Hub", blank: false }); openBase = b.id;
   const t = await db.transaction((tx) => createTableTx(tx, owner, b.id, "Jobs", [
     { name: "Job", type: "singleLineText" }, { name: "Assignee", type: "user" }, { name: "Due date", type: "date" },

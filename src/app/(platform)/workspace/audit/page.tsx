@@ -7,7 +7,7 @@ import { AuditView } from "@/components/platform/workspace-ui";
 export const metadata = { title: "Audit log" };
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ q?: string; before?: string }> }) {
   const ctx = await requirePageContext();
-  if (ctx.platformRole !== "owner" && ctx.role !== "org_admin") return <div style={{ padding: 32 }}>Only workspace owners can view the audit log.</div>;
+  if (ctx.platformRole !== "owner") return <div style={{ padding: 32 }}>Only workspace owners can view the audit log.</div>;
   const { q, before } = await searchParams;
   const conds = [eq(auditEvents.orgId, ctx.orgId)];
   if (q?.trim()) conds.push(or(ilike(auditEvents.action, `%${q.trim()}%`), ilike(auditEvents.actorLabel, `%${q.trim()}%`), ilike(auditEvents.entityType, `%${q.trim()}%`))!);

@@ -1,24 +1,30 @@
-# Instructions for Claude Code inside Productionos
+# Instructions for Claude Code in this repository
 
-This repository implements **Bang On Production OS**, a standalone film, television, unscripted, studio gameshow and commercial production management application. Do not build Mimic OS here.
+This repository is **Bang On OS** — an industry-agnostic, AI-native business operating system
+(databases, applications, automations, agents, reports, integrations) for hosted and dedicated
+(self-hosted Docker) customers. The film/TV **Production Suite is a separate product** in
+`kierantrestain/Production-suite`; do not re-embed production-specific features, roles, templates or
+data here. Legacy embedded suite tables live in the `legacy_production` Postgres schema (archived by
+migration 0016, data preserved) and must not be used by application code.
 
-Read `01_CLAUDE_MASTER_PROMPT.md` and the provided handoff files before making architecture decisions. The GitHub repo was EMPTY on 2026-11-19: initialise the application rather than claiming to modify existing working software.
+The single source of truth for progress is `docs/V1_COMPLETION_TRACKER.md`. Update it with verified
+evidence only.
 
-Follow these non-negotiables:
+Non-negotiables
 
-- Working end-to-end flows, durable database persistence, secure permissions and automated tests come before polishing static dashboards.
-- No Airtable dependence at runtime after a VERIFIED full migration; do not delete or modify Airtable.
-- Do not invent imported casts, crew, episodes, attachments or numerical KPIs. Clearly label demo/test fixtures, never pass them off as source records.
-- Keep source lineage (`base_id`, `table_id`, `record_id`, `import_batch`, `source_updated_at`, checksum, verification status).
-- Do not collapse S’appening `Editing` records into 80 extra scenes without reconciliation against 79 `Scenes` records.
-- Deployed S’appening automation count = 3; fourth is undeployed. Ovation 22 workflow-control rows are specs, not live automations.
-- Never use hard-coded secrets; require external service credentials and API grants through safe environments. Do not commit source record dumps to a public repo.
-- RBAC: organisation admin, executive, producer, production manager, department head, crew, cast, finance/legal, post, commercial, external reviewer; least privilege and production-level scoping.
-- Financial transfers, contract emails, rights changes, approvals, release sends and deletions require server-side checks, confirmation and immutable audit.
-- Define migrations, typed APIs, validation, indexes, error handling, background jobs, retry/idempotency, backup/restore.
-- Browser test the entire journey with refresh and another role: show → episode → scene → shot list → resource assignment → shoot day → call sheet → post → delivery.
-- Build an original professional interface with clear information hierarchy, sharp typography, responsive tables/calendar, dense but readable operations views; use Astryx if suitable, but don't copy Airtable branding or proprietary implementation.
-- Separate legitimate user data from system-control configuration and external integrations. Protect PII.
-- Commit coherent increments; use CI. Report only actually verified tests and deployments. No false 'complete'.
-
-If a required Airtable credential, business account or deployment secret is absent, implement the appropriate secure adapter and migration tool, run local mock-only integration tests (clearly labelled), document exactly which production integration remains blocked. Never bypass access controls or invent a live migration.
+- Completion over rebuild: preserve the Astryx design system, PostgreSQL foundation, base platform,
+  app builder, automation engine and their tests. Never delete customer data; never rewrite history.
+- Security: workspace roles owner/creator/editor/commenter/reader/portal + platform administrator
+  (users.is_platform_admin). Least privilege, tenant isolation on every query, server-side checks,
+  immutable audit for sensitive actions. Tenant admins never act on other organisations or lock
+  accounts globally. API/MCP tokens act as their creator's live identity, capped by role and scope.
+- AI: provider-neutral and subscription-first. Never make metered API keys compulsory, never silently
+  fail over to a paid API, never use unsupported consumer credentials. Generated changes are
+  proposals until approved; outbound actions require approval.
+- Automations: durable, idempotent, leased, retried, dead-lettered, permission-revalidated at run
+  time. Failures must never look like success.
+- Integrations: Composio is optional. Airtable access is read-only and never imports real customer
+  data into production without explicit approval. Do not commit customer data or secrets.
+- Testing: report only what was actually run. Label mock-only tests as such. Keep the browser
+  journeys green (`pnpm test:e2e`, demo seed with DEMO_PASSWORD, SIGNUP_MODE=open for onboarding).
+- Commit coherent increments to the working branch and push; CI must pass.

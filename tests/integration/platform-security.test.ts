@@ -20,13 +20,13 @@ const spec = (name: string) => ({ name, tables: [{ name: "Items", fields: [{ nam
 
 beforeAll(async () => {
   const org = await makeOrg("Security");
-  owner = await asRole(await makeUser(org.id, "org_admin"), "owner");
-  creator = await asRole(await makeUser(org.id, "producer"), "creator");
-  editor = await asRole(await makeUser(org.id, "production_manager"), "editor");
+  owner = await asRole(await makeUser(org.id, "owner"), "owner");
+  creator = await asRole(await makeUser(org.id, "creator"), "creator");
+  editor = await asRole(await makeUser(org.id, "editor"), "editor");
   A = await createBaseFromSpec(owner, spec("Alpha"));
   B = await createBaseFromSpec(owner, spec("Bravo"));
   const other = await makeOrg("Other");
-  outsider = await asRole(await makeUser(other.id, "org_admin"), "owner");
+  outsider = await asRole(await makeUser(other.id, "owner"), "owner");
   X = await createBaseFromSpec(outsider, spec("Xray"));
 });
 afterAll(async () => { await closeDb(); });

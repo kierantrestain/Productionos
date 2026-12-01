@@ -23,9 +23,9 @@ const outputs: string[] = [];
 beforeAll(async () => {
   process.env.ANTHROPIC_API_KEY ??= "test-not-real";
   const org = await makeOrg("Assistant");
-  owner = await asRole(await makeUser(org.id, "org_admin"), "owner");
-  editor = await asRole(await makeUser(org.id, "production_manager"), "editor");
-  reader = await asRole(await makeUser(org.id, "crew"), "reader");
+  owner = await asRole(await makeUser(org.id, "owner"), "owner");
+  editor = await asRole(await makeUser(org.id, "editor"), "editor");
+  reader = await asRole(await makeUser(org.id, "commenter"), "reader");
   const a = await createBaseFromSpec(owner, { name: "Ops", tables: [{ name: "Tasks", fields: [{ name: "Task", type: "singleLineText" }], records: [{ Task: "Ship it" }] }] });
   baseA = a.baseId; tasks = a.tableIds.Tasks;
   baseB = (await createBaseFromSpec(owner, { name: "Finance", tables: [{ name: "Invoices", fields: [{ name: "Invoice", type: "singleLineText" }], records: [{ Invoice: "INV-SECRET" }] }] })).baseId;
@@ -76,7 +76,7 @@ describe("assistant scope and access", () => {
     expect(r.status).toBe("approved");
   });
   it("can't be used in a base the person has no access to", async () => {
-    const outsider = await asRole(await makeUser(owner.orgId, "crew"), "commenter");
+    const outsider = await asRole(await makeUser(owner.orgId, "commenter"), "commenter");
     await updateBase(owner, baseB, { visibility: "private" });
     await expect(ensureAssistant(outsider, baseB)).rejects.toThrow();
   });

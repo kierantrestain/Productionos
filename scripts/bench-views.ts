@@ -10,7 +10,7 @@ import { performance } from "node:perf_hooks";
 import { eq, sql } from "drizzle-orm";
 import { closeDb, db } from "@/db";
 import { baseRecords, memberships, organisations } from "@/db/schema";
-import { createOrganisation, createUserWithMembership } from "@/server/services/admin";
+import { createOrganisation, createUserWithMembership } from "@/server/auth/account";
 import { contextForUser } from "@/server/auth/sessions";
 import { createBaseFromSpec } from "@/server/platform/spec";
 import { loadBaseStructure } from "@/server/platform/schema";
@@ -37,7 +37,7 @@ async function main() {
   const results: string[] = [];
   for (const n of sizes) {
     const org = await createOrganisation({ name: `Bench ${n}`, slug: `bench-${randomUUID()}`, isDemo: true });
-    const u = await createUserWithMembership({ orgId: org.id, email: `bench-${randomUUID()}@example.test`, name: "Bench", role: "org_admin" });
+    const u = await createUserWithMembership({ orgId: org.id, email: `bench-${randomUUID()}@example.test`, name: "Bench", platformRole: "owner" });
     await db.update(memberships).set({ platformRole: "owner" }).where(eq(memberships.userId, u.id));
     const ctx = (await contextForUser(u.id, org.id))!;
     const r = await createBaseFromSpec(ctx, { name: "Bench", tables: [

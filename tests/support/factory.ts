@@ -1,21 +1,20 @@
 import { randomUUID } from "node:crypto";
-import type { Role } from "@/lib/permissions";
+import type { WorkspaceRole } from "@/lib/permissions";
 import { contextForUser } from "@/server/auth/sessions";
-import { createOrganisation, createUserWithMembership } from "@/server/services/admin";
+import { createOrganisation, createUserWithMembership } from "@/server/auth/account";
 import type { Ctx } from "@/server/auth/context";
 
 /** TEST FIXTURES ONLY — synthetic data, never presented as imported source records. */
 export async function makeOrg(label = "Test Org") {
-  const org = await createOrganisation({ name: `${label} ${randomUUID().slice(0, 6)}`, slug: `t-${randomUUID()}`, isDemo: true });
-  return org;
+  return createOrganisation({ name: `${label} ${randomUUID().slice(0, 6)}`, slug: `t-${randomUUID()}`, isDemo: true });
 }
 
-export async function makeUser(orgId: string, role: Role, opts: { productionIds?: string[]; personId?: string; password?: string } = {}): Promise<Ctx> {
-  const u = await createUserWithMembership({ orgId, role, email: `${role}-${randomUUID()}@example.test`, name: `Test ${role}`, password: opts.password ?? null, productionIds: opts.productionIds, personId: opts.personId });
+export async function makeUser(orgId: string, role: WorkspaceRole, opts: { password?: string; email?: string } = {}): Promise<Ctx> {
+  const u = await createUserWithMembership({ orgId, platformRole: role, email: opts.email ?? `${role}-${randomUUID()}@example.test`, name: `Test ${role}`, password: opts.password ?? null });
   const ctx = await contextForUser(u.id, orgId);
   if (!ctx) throw new Error("ctx");
   return ctx;
 }
 
-/** Refresh a context after membership changes (e.g. after creating a production). */
+/** Refresh a context after membership changes. */
 export async function refresh(ctx: Ctx) { return (await contextForUser(ctx.userId, ctx.orgId))!; }

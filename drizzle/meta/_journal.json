@@ -113,6 +113,13 @@
       "when": 1795310000000,
       "tag": "0015_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795400000000,
+      "tag": "0016_bang_on_os_core",
+      "breakpoints": true
     }
   ]
 }

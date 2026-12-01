@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { closeDb, db } from "@/db";
 import { memberships } from "@/db/schema";
 import { contextForUser } from "@/server/auth/sessions";
-import { createUserWithMembership } from "@/server/services/admin";
+import { createUserWithMembership } from "@/server/auth/account";
 import { createApp, findPage, listVersions, publishApp, resolveRuntime, rollbackApp, saveDraft, getAppForBuilder } from "@/server/apps/apps";
 import { componentData } from "@/server/apps/data";
 import { runButton, submitAppForm, updateFromApp } from "@/server/apps/runtime-actions";
@@ -31,10 +31,10 @@ async function pageData(ctx: Ctx, slug: string, pageSlug?: string, recordId?: st
 
 beforeAll(async () => {
   const org = await makeOrg("Apps"); orgId = org.id;
-  owner = await asRole(await makeUser(org.id, "org_admin"), "owner");
-  editor = await asRole(await makeUser(org.id, "production_manager"), "editor");
-  reader = await asRole(await makeUser(org.id, "crew"), "reader");
-  const u = await createUserWithMembership({ orgId, email: "client-portal@demo.productionos.test", name: "Portal Client", role: "external_reviewer" });
+  owner = await asRole(await makeUser(org.id, "owner"), "owner");
+  editor = await asRole(await makeUser(org.id, "editor"), "editor");
+  reader = await asRole(await makeUser(org.id, "commenter"), "reader");
+  const u = await createUserWithMembership({ orgId, email: "client-portal@demo.bangonos.test", name: "Portal Client", platformRole: "portal" });
   portal = await asRole((await contextForUser(u.id, orgId))!, "portal");
 });
 afterAll(async () => { await closeDb(); });
@@ -144,18 +144,6 @@ describe("Client portal scoping", () => {
     await expect(baseAccess(portal, rt.app.baseId)).rejects.toThrow();
     const crm = await createAppFromTemplate(owner, "agency-crm");
     await expect(resolveRuntime(portal, crm.slug)).rejects.toThrow(/not found/i);
-  });
-});
-
-describe("Production OS template", () => {
-  it("is built by the same engine and renders with role-gated pages", async () => {
-    const r = await createAppFromTemplate(owner, "production-os");
-    const { out } = await pageData(owner, r.slug);
-    expect(out.Productions).toMatchObject({ kind: "kpi", value: 1 });
-    expect(out.Scenes).toMatchObject({ kind: "kpi", value: 1 });
-    const rt = await resolveRuntime(reader, r.slug);
-    expect(findPage(rt, "budget")).toBeUndefined();
-    expect(findPage(rt, "productions")).toBeDefined();
   });
 });
 

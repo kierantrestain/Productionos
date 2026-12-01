@@ -19,7 +19,7 @@ let owner: Ctx; let T: string; let F: Record<string, string>; let C: Record<stri
 const iso = (d: number) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
 beforeAll(async () => {
   const org = await makeOrg("Capacity");
-  owner = (await (async () => { const u = await makeUser(org.id, "org_admin"); await db.update(memberships).set({ platformRole: "owner" }).where(and(eq(memberships.userId, u.userId), eq(memberships.orgId, org.id))); return contextForUser(u.userId, org.id); })())!;
+  owner = (await (async () => { const u = await makeUser(org.id, "owner"); await db.update(memberships).set({ platformRole: "owner" }).where(and(eq(memberships.userId, u.userId), eq(memberships.orgId, org.id))); return contextForUser(u.userId, org.id); })())!;
   const stages = ["Lead", "Won", "Lost"]; const tags = ["a", "b", "c"];
   const records = Array.from({ length: 240 }, (_, i) => ({
     Name: i % 17 === 0 ? "" : `Deal ${String(i).padStart(3, "0")} ${i % 5 === 0 ? "Acme" : "Other"}`,

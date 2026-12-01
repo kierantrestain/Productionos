@@ -1,6 +1,6 @@
 import "../platform.css";
 import { requirePageContext } from "@/server/auth/request";
-import { myOrganisations } from "@/server/services/admin";
+import { myOrganisations, verificationEnforced } from "@/server/auth/account";
 import { PlatformShell } from "@/components/platform/shell";
 import { redirect } from "next/navigation";
 import { listBases } from "@/server/platform/schema";
@@ -16,10 +16,10 @@ export default async function PlatformLayout({ children }: { children: React.Rea
     if (portal) redirect(`/a/${portal.slug}`);
     return <div style={{ padding: 40, fontFamily: "system-ui, sans-serif" }}>Your client portal is not available yet. Please contact your account manager.</div>;
   }
-  const [orgs, bases, apps] = await Promise.all([myOrganisations(ctx.userId), ctx.platformRole === "portal" ? [] : listBases(ctx), ctx.platformRole === "portal" ? [] : listApps(ctx)]);
+  const [orgs, bases, apps] = await Promise.all([myOrganisations(ctx.userId), listBases(ctx), listApps(ctx)]);
   return (
-    <PlatformShell user={{ name: ctx.name, email: ctx.email, role: ctx.platformRole }} org={{ id: ctx.orgId, name: ctx.orgName, isDemo: ctx.orgIsDemo }} orgs={orgs.map((o) => ({ id: o.id, name: o.name, isDemo: o.isDemo }))}
-      bases={bases.map((b) => ({ id: b.id, name: b.name, color: b.color, icon: b.icon }))} suiteUrl={process.env.SUITE_URL || undefined} apps={apps.filter((a) => a.audience !== "portal" || a.role !== "portal").map((a) => ({ id: a.id, name: a.name, href: a.publishedVersionId ? `/a/${a.slug}` : `/builder/${a.id}` }))}>
+    <PlatformShell user={{ name: ctx.name, email: ctx.email, role: ctx.platformRole, emailVerified: !!ctx.emailVerified || !verificationEnforced(), isPlatformAdmin: !!ctx.isPlatformAdmin }} org={{ id: ctx.orgId, name: ctx.orgName, isDemo: ctx.orgIsDemo }} orgs={orgs.map((o) => ({ id: o.id, name: o.name, isDemo: o.isDemo }))}
+      bases={bases.map((b) => ({ id: b.id, name: b.name, color: b.color, icon: b.icon }))} apps={apps.filter((a) => a.audience !== "portal" || a.role !== "portal").map((a) => ({ id: a.id, name: a.name, href: a.publishedVersionId ? `/a/${a.slug}` : `/builder/${a.id}` }))}>
       {children}
     </PlatformShell>
   );

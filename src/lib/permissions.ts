@@ -1,81 +1,65 @@
 /**
- * Role-based access contract. Shared by server (enforcement) and client (visibility only —
- * the client is never trusted). Least privilege: anything not granted is denied.
+ * Workspace role model. Shared by server (enforcement) and client (visibility only — the client is
+ * never trusted). Least privilege: anything not granted is denied.
+ *
+ *   platform administrator  — operator of a hosted installation (users.is_platform_admin). Not a
+ *                             workspace role and never implied by any workspace role.
+ *   owner      — administers the organisation: members, security, billing-relevant settings, every base.
+ *   creator    — builds bases, apps, automations and agents; manages what they create.
+ *   editor     — edits records in bases they can access.
+ *   commenter  — reads and comments (free seat).
+ *   reader     — reads (free seat).
+ *   portal     — external client; only sees published portal apps scoped to their own records.
  */
-export const ROLES = [
-  "org_admin", "executive", "producer", "production_manager", "department_head",
-  "crew", "cast", "finance_legal", "post", "commercial", "external_reviewer",
-] as const;
-export type Role = (typeof ROLES)[number];
+export const WORKSPACE_ROLES = ["owner", "creator", "editor", "commenter", "reader", "portal"] as const;
+export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
+/** Backwards-compatible alias used across the codebase. */
+export type Role = WorkspaceRole;
 
-export const ROLE_LABELS: Record<Role, string> = {
-  org_admin: "Organisation admin",
-  executive: "Executive",
-  producer: "Producer",
-  production_manager: "Production manager",
-  department_head: "Department head",
-  crew: "Crew",
-  cast: "Cast",
-  finance_legal: "Finance / legal",
-  post: "Post-production",
-  commercial: "Commercial",
-  external_reviewer: "External reviewer",
+export const ROLE_LABELS: Record<WorkspaceRole, string> = {
+  owner: "Owner",
+  creator: "Creator",
+  editor: "Editor",
+  commenter: "Commenter",
+  reader: "Reader",
+  portal: "Portal client",
 };
 
-export const DOMAINS = [
-  "org", "slate", "production", "people", "resources", "finance", "funding", "legal",
-  "post", "review", "commercial", "ops", "automation", "approvals", "admin", "migration",
-] as const;
-export type Domain = (typeof DOMAINS)[number];
-
-type Grant = { read: readonly Role[]; write: readonly Role[] };
-const ALL_INTERNAL: Role[] = ["org_admin", "executive", "producer", "production_manager", "department_head", "crew", "finance_legal", "post", "commercial"];
-
-export const DOMAIN_GRANTS: Record<Domain, Grant> = {
-  org:        { read: ["org_admin", "executive", "finance_legal"], write: ["org_admin", "executive"] },
-  slate:      { read: ["org_admin", "executive", "producer", "commercial", "finance_legal"], write: ["org_admin", "executive", "producer"] },
-  production: { read: ["org_admin", "executive", "producer", "production_manager", "department_head", "crew", "post", "finance_legal", "commercial"], write: ["org_admin", "producer", "production_manager"] },
-  people:     { read: ["org_admin", "executive", "producer", "production_manager", "department_head", "finance_legal"], write: ["org_admin", "producer", "production_manager"] },
-  resources:  { read: ["org_admin", "executive", "producer", "production_manager", "department_head", "crew"], write: ["org_admin", "producer", "production_manager", "department_head"] },
-  finance:    { read: ["org_admin", "executive", "producer", "production_manager", "finance_legal"], write: ["org_admin", "producer", "production_manager", "finance_legal"] },
-  funding:    { read: ["org_admin", "executive", "finance_legal"], write: ["org_admin", "executive", "finance_legal"] },
-  legal:      { read: ["org_admin", "executive", "producer", "production_manager", "finance_legal", "commercial"], write: ["org_admin", "producer", "production_manager", "finance_legal"] },
-  post:       { read: ["org_admin", "executive", "producer", "production_manager", "post"], write: ["org_admin", "producer", "production_manager", "post"] },
-  review:     { read: ["org_admin", "executive", "producer", "production_manager", "post", "external_reviewer"], write: ["org_admin", "producer", "production_manager", "post", "external_reviewer"] },
-  commercial: { read: ["org_admin", "executive", "producer", "commercial", "finance_legal"], write: ["org_admin", "executive", "commercial"] },
-  ops:        { read: ALL_INTERNAL, write: ALL_INTERNAL },
-  automation: { read: ["org_admin", "executive", "producer", "production_manager"], write: ["org_admin"] },
-  approvals:  { read: ["org_admin", "executive", "producer", "production_manager", "finance_legal"], write: ["org_admin", "executive", "producer", "production_manager", "finance_legal"] },
-  admin:      { read: ["org_admin"], write: ["org_admin"] },
-  migration:  { read: ["org_admin"], write: ["org_admin"] },
+export const ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
+  owner: "Manages members, security, connectors and every base in the organisation.",
+  creator: "Builds bases, apps, automations, agents and reports.",
+  editor: "Adds and edits records in the bases they can access.",
+  commenter: "Reads and comments. Free seat.",
+  reader: "Read-only. Free seat.",
+  portal: "External client. Sees only published portal apps, scoped to their own records.",
 };
 
-/** Department heads may write within these production sub-areas only. */
-export const DEPT_HEAD_PRODUCTION_WRITE = new Set(["shots", "takes", "scene_resources", "resource_checkouts"]);
+const RANKS: Record<string, number> = { owner: 5, creator: 4, editor: 3, commenter: 2, reader: 1, portal: 0, none: 0 };
+export const roleRank = (r?: string | null) => (r ? RANKS[r] ?? 0 : 0);
+export const isWorkspaceRole = (r: unknown): r is WorkspaceRole => typeof r === "string" && (WORKSPACE_ROLES as readonly string[]).includes(r);
+export const atLeastRole = (role: string | null | undefined, min: WorkspaceRole) => roleRank(role) >= roleRank(min);
+/** The lower of two roles (used to cap API/MCP tokens and automation capabilities). */
+export const minRole = (a: string, b: string): WorkspaceRole => (roleRank(a) <= roleRank(b) ? a : b) as WorkspaceRole;
 
-/** Roles that see every production in the organisation. Others see only productions they are members of. */
-export const GLOBAL_PRODUCTION_ROLES: readonly Role[] = ["org_admin", "executive", "finance_legal", "commercial"];
+/** Workspace-level capabilities. */
+export const CAPABILITIES = {
+  "org.manage": "owner",
+  "members.manage": "owner",
+  "security.manage": "owner",
+  "audit.read": "owner",
+  "connectors.manage": "owner",
+  "tokens.manage": "creator",
+  "bases.create": "creator",
+  "apps.create": "creator",
+  "automations.manage": "creator",
+  "agents.manage": "creator",
+  "templates.publish": "creator",
+  "reports.create": "editor",
+  "workspace.read": "reader",
+} as const satisfies Record<string, WorkspaceRole>;
+export type Capability = keyof typeof CAPABILITIES;
 
-/** Field-level sensitivity classes. */
-export const SENSITIVE_READ: Record<"pii" | "rate" | "raw_source", readonly Role[]> = {
-  pii: ["org_admin", "producer", "production_manager", "finance_legal"],
-  rate: ["org_admin", "executive", "producer", "finance_legal"],
-  raw_source: ["org_admin"],
-};
-
-/** Approval authority: which roles may decide an approval of a given required role. */
-export const APPROVAL_AUTHORITY: Record<string, readonly Role[]> = {
-  producer: ["producer", "executive", "org_admin"],
-  production_manager: ["production_manager", "producer", "executive", "org_admin"],
-  finance_legal: ["finance_legal", "org_admin"],
-  executive: ["executive", "org_admin"],
-};
-
-export function canRead(role: Role, domain: Domain) { return DOMAIN_GRANTS[domain].read.includes(role); }
-export function canWrite(role: Role, domain: Domain, entityKey?: string) {
-  if (DOMAIN_GRANTS[domain].write.includes(role)) return true;
-  return role === "department_head" && domain === "production" && !!entityKey && DEPT_HEAD_PRODUCTION_WRITE.has(entityKey);
+export function can(role: string | null | undefined, cap: Capability) {
+  if (role === "portal") return false;
+  return atLeastRole(role, CAPABILITIES[cap]);
 }
-export function canSee(role: Role, cls: keyof typeof SENSITIVE_READ) { return SENSITIVE_READ[cls].includes(role); }
-export function isGlobalProductionRole(role: Role) { return GLOBAL_PRODUCTION_ROLES.includes(role); }
-export function canDecide(role: Role, requiredRole: string) { return (APPROVAL_AUTHORITY[requiredRole] ?? ["org_admin"]).includes(role); }

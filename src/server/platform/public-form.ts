@@ -12,6 +12,7 @@ import { storage } from "../storage";
 import { ALLOWED_TYPES, BLOCKED_EXT } from "./attachments";
 import { isComputed, type FieldDefLite } from "@/lib/platform/fields";
 import { contextForUser } from "../auth/sessions";
+import type { Ctx } from "../auth/context";
 import { invalid, notFound } from "../errors";
 import { createRecords } from "./records";
 import { cleanAnswers, formClosed, missingRequired, safeRedirect, type FormItem } from "@/lib/platform/form-logic";
@@ -75,7 +76,7 @@ export async function submitPublicForm(token: string, values: Record<string, unk
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(recordRevisions)
     .where(and(eq(recordRevisions.tableId, table.id), eq(recordRevisions.actorLabel, "Public form"), gt(recordRevisions.at, new Date(Date.now() - 60_000))));
   if (n >= 30) throw invalid("This form is receiving a lot of responses. Please try again in a minute.");
-  const ctx = { ...owner, name: "Public form", platformRole: "editor" };
+  const ctx: Ctx = { ...owner, name: "Public form", platformRole: "editor", via: "system", baseScope: [table.baseId] };
   const [id] = await createRecords(ctx, table.id, [answers], { skipPermission: true, origin: "user", formViewId: view.id });
   if (claimed.length) await db.update(baseAttachments).set({ recordId: id }).where(and(inArray(baseAttachments.id, claimed), isNull(baseAttachments.recordId)));
   return { id };

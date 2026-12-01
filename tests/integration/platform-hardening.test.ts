@@ -29,9 +29,9 @@ const rows = async () => (await runView(owner, "owner", B.tableIds.Deals, {})).r
 
 beforeAll(async () => {
   const org = await makeOrg("Hardening");
-  owner = await asRole(await makeUser(org.id, "org_admin"), "owner");
-  editor = await asRole(await makeUser(org.id, "production_manager"), "editor");
-  reader = await asRole(await makeUser(org.id, "crew"), "reader");
+  owner = await asRole(await makeUser(org.id, "owner"), "owner");
+  editor = await asRole(await makeUser(org.id, "editor"), "editor");
+  reader = await asRole(await makeUser(org.id, "commenter"), "reader");
   B = await createBaseFromSpec(owner, { name: "Sales", tables: [{ name: "Deals", fields: [
     { name: "Deal", type: "singleLineText" }, { name: "Amount", type: "singleLineText" }, { name: "Stage", type: "singleSelect", choices: ["Open", "Won"] },
     { name: "Files", type: "attachment" }, { name: "Secret", type: "singleLineText" },
@@ -148,7 +148,7 @@ describe("REST API v2", () => {
     expect((await call(RecordOne.DELETE, "", rw.token, { method: "DELETE" }, { tableId: B.tableIds.Deals, recordId: rec.id })).status).toBe(200);
     expect((await call(RecordOne.GET, "", ro.token, {}, { tableId: B.tableIds.Deals, recordId: rec.id })).status).toBe(404);
     // The token follows its owner's access: deny the owner? (owners can't be denied) — so test with a creator's token.
-    const creator = await asRole(await makeUser(owner.orgId, "producer"), "creator");
+    const creator = await asRole(await makeUser(owner.orgId, "creator"), "creator");
     const ct = await createPlatformToken(creator, "Creator", ["records:read"]);
     expect((await call(Records.GET, "", ct.token, {}, { tableId: B.tableIds.Deals })).status).toBe(200);
     await setBaseMember(owner, B.baseId, creator.userId, "none");

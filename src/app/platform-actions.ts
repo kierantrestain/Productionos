@@ -253,6 +253,21 @@ export async function setPlatformRoleAction(userId: string, role: string) {
 export async function inviteMemberAction(email: string, role: string) {
   return toResult(async () => { const { inviteMember } = await import("@/server/platform/members"); return inviteMember(await requireContext(), email, role); });
 }
+export async function revokeInviteAction(id: string) {
+  return toResult(async () => { const { revokeInvite } = await import("@/server/auth/account"); await revokeInvite(await requireContext(), id); done(); });
+}
+export async function setMemberSuspendedAction(userId: string, suspended: boolean) {
+  return toResult(async () => { const { setMemberSuspended } = await import("@/server/auth/account"); await setMemberSuspended(await requireContext(), userId, suspended); done(); });
+}
+export async function removeMemberAction(userId: string) {
+  return toResult(async () => { const { removeMember } = await import("@/server/auth/account"); await removeMember(await requireContext(), userId); done(); });
+}
+export async function transferOwnershipAction(userId: string) {
+  return toResult(async () => { const { transferOwnership } = await import("@/server/auth/account"); await transferOwnership(await requireContext(), userId); done(); });
+}
+export async function renameOrganisationAction(name: string) {
+  return toResult(async () => { const { renameOrganisation } = await import("@/server/auth/account"); await renameOrganisation(await requireContext(), name); done(); });
+}
 export async function setBaseMemberAction(baseId: string, userId: string, role: string | null) {
   return toResult(async () => { const { setBaseMember } = await import("@/server/platform/members"); await setBaseMember(await requireContext(), baseId, userId, role); done(); });
 }

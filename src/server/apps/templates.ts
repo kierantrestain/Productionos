@@ -187,37 +187,10 @@ const AGENCY_APP: AppSpec = {
   automations: [{ key: "won", name: "Deal won → log activity", enabled: true, trigger: { type: "record_updated", table: "Deals", watch: ["Stage"], filter: [{ field: "Stage", op: "is", value: "Won" }] }, actions: [{ type: "create_record", table: "Activity", link: "Deal", values: { Activity: "Deal won — {Deal} ({Value})", Type: "Deal won", Detail: "Marked as Won" } }] }],
 };
 
-const PRODUCTION_APP: AppSpec = {
-  name: "Production OS", description: "Productions, scenes, shoot days, people and budget.", home: "dashboard",
-  pages: [
-    { key: "dashboard", title: "Overview", heading: "Production OS", subtitle: "Every production at a glance · demo data", icon: "dashboard", components: [
-      { type: "kpi", w: 3, props: { title: "Productions", icon: "layers", agg: "count", data: { table: "Productions" } } },
-      { type: "kpi", w: 3, props: { title: "Scenes", icon: "file", agg: "count", data: { table: "Scenes" } } },
-      { type: "kpi", w: 3, props: { title: "Shoot days", icon: "calendar", agg: "count", data: { table: "Shoot days" } } },
-      { type: "kpi", w: 3, props: { title: "Approved budget", icon: "money", agg: "sum", field: "Approved", format: "currency", data: { table: "Budget" } } },
-      { type: "kanban", w: 12, props: { title: "Productions by stage", group: "Stage", fields: ["Format", "Delivery date"], allowMove: true, detail: "production", data: { table: "Productions" } } },
-      { type: "chart", w: 6, props: { title: "Scenes by status", chart: "bar", agg: "count", group: "Status", data: { table: "Scenes" } } },
-      { type: "table", w: 6, props: { title: "Upcoming shoot days", fields: ["Day", "Date", "Call time", "Scene count"], data: { table: "Shoot days", sort: "Date" } } },
-    ] },
-    { key: "productions", title: "Productions", icon: "clapper", components: [{ type: "table", w: 12, props: { title: "Productions", fields: ["Title", "Format", "Stage", "Start", "Delivery date", "Variance"], detail: "production", data: { table: "Productions" } } }] },
-    { key: "stripboard", title: "Stripboard", icon: "list", components: [{ type: "kanban", w: 12, props: { title: "Scenes by status", group: "Status", fields: ["Heading", "Pages (8ths)"], allowMove: true, data: { table: "Scenes" } } }] },
-    { key: "schedule", title: "Shoot days", icon: "calendar", components: [{ type: "table", w: 12, props: { title: "Shoot days", fields: ["Day", "Date", "Call time", "Scene count", "Pages"], data: { table: "Shoot days", sort: "Date" } } }] },
-    { key: "people", title: "Cast & crew", icon: "users", visibleTo: ["editor"], components: [{ type: "table", w: 12, props: { title: "People", fields: ["Name", "Role", "Department", "Email", "Contract signed"], data: { table: "People" } } }] },
-    { key: "budget", title: "Budget", icon: "receipt", visibleTo: ["creator"], components: [
-      { type: "chart", w: 6, props: { title: "Approved by line", chart: "donut", agg: "sum", field: "Approved", group: "Line", format: "currency", data: { table: "Budget" } } },
-      { type: "table", w: 6, props: { title: "Budget lines", fields: ["Line", "Code", "Approved", "Actual", "Variance"], data: { table: "Budget" } } },
-    ] },
-    { key: "production", title: "Production", kind: "detail", table: "Productions", components: [
-      { type: "record", w: 12, props: { allowEdit: true, showRelated: true, showComments: true } },
-      { type: "table", w: 12, props: { title: "Episodes", fields: ["Title", "Number", "Status", "Scene count", "Delivery"], data: { table: "Episodes", rel: "Production" } } },
-    ] },
-  ],
-};
-
 const PORTAL_BASE: BaseSpec = {
   name: "Client Portal", icon: "users", color: "teal", description: "Demo data — fictional clients.", tables: [
     { name: "Clients", fields: [{ name: "Client", type: "singleLineText" }, { name: "Email", type: "email" }, { name: "Account manager", type: "singleLineText" }],
-      records: [{ Client: "Northwind Studio (demo)", Email: "client-portal@demo.productionos.test", "Account manager": "Sam Lee" }, { Client: "Harbour Fitness (demo)", Email: "other-client@demo.productionos.test", "Account manager": "Sam Lee" }] },
+      records: [{ Client: "Northwind Studio (demo)", Email: "client-portal@demo.bangonos.test", "Account manager": "Sam Lee" }, { Client: "Harbour Fitness (demo)", Email: "other-client@demo.bangonos.test", "Account manager": "Sam Lee" }] },
     { name: "Projects", fields: [{ name: "Project", type: "singleLineText" }, { name: "Client", type: "link", linkTo: "Clients", inverseName: "Projects", singleRecord: true }, { name: "Status", type: "singleSelect", choices: [{ name: "Planning", color: "gray" }, { name: "In production", color: "blue" }, { name: "Review", color: "orange" }, { name: "Complete", color: "green" }] }, { name: "Due date", type: "date" }, { name: "Progress", type: "percent" }],
       records: [{ Project: "Spring campaign", Client: "Northwind Studio (demo)", Status: "In production", "Due date": "2027-03-14", Progress: 0.6 }, { Project: "Website video", Client: "Northwind Studio (demo)", Status: "Review", "Due date": "2027-01-20", Progress: 0.9 }, { Project: "Gym launch film", Client: "Harbour Fitness (demo)", Status: "Planning", "Due date": "2027-04-02", Progress: 0.1 }] },
     { name: "Deliverables", fields: [{ name: "Deliverable", type: "singleLineText" }, { name: "Project", type: "link", linkTo: "Projects", inverseName: "Deliverables", singleRecord: true }, { name: "Client", type: "link", linkTo: "Clients", inverseName: "Deliverables", singleRecord: true }, { name: "Status", type: "singleSelect", choices: [{ name: "Not started", color: "gray" }, { name: "In progress", color: "blue" }, { name: "Ready for review", color: "orange" }, { name: "Approved", color: "green" }] }, { name: "Due date", type: "date" }],
@@ -249,7 +222,6 @@ const PORTAL_APP: AppSpec = {
 
 export const APP_TEMPLATES: Record<string, { name: string; description: string; category: string; icon: string; color: string; base: () => BaseSpec; app: AppSpec }> = {
   "agency-crm": { name: "Agency CRM", description: "Dashboard, pipeline, clients, projects, tasks, invoices and reports — with deal detail pages, actions and an automation.", category: "Apps", icon: "handshake", color: "blue", base: () => structuredClone(AGENCY_BASE), app: AGENCY_APP },
-  "production-os": { name: "Production OS", description: "Production overview, stripboard, shoot days, cast & crew and budget — built on the same builder.", category: "Apps", icon: "clapperboard", color: "red", base: () => templateSpec("production"), app: PRODUCTION_APP },
   "client-portal": { name: "Client Portal", description: "A published portal where each client sees only their own projects, deliverables and invoices and can send requests.", category: "Apps", icon: "users", color: "teal", base: () => structuredClone(PORTAL_BASE), app: PORTAL_APP },
 };
 

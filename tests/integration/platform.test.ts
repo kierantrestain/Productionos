@@ -41,7 +41,7 @@ describe("formula language", () => {
 let owner: Ctx, baseId: string, T: Record<string, string>;
 beforeAll(async () => {
   const org = await makeOrg("Platform");
-  owner = await asRole(await makeUser(org.id, "org_admin"), "owner");
+  owner = await asRole(await makeUser(org.id, "owner"), "owner");
   const r = await createBaseFromSpec(owner, {
     name: "Studio", color: "purple", tables: [
       { name: "Projects", fields: [
@@ -133,9 +133,9 @@ describe("type conversion", () => {
 
 describe("permissions", () => {
   it("enforces workspace roles, table rules, field visibility and personal views", async () => {
-    const editor = await asRole(await makeUser(owner.orgId, "producer"), "editor");
-    const commenter = await asRole(await makeUser(owner.orgId, "crew"), "commenter");
-    const reader = await asRole(await makeUser(owner.orgId, "cast"), "reader");
+    const editor = await asRole(await makeUser(owner.orgId, "creator"), "editor");
+    const commenter = await asRole(await makeUser(owner.orgId, "commenter"), "commenter");
+    const reader = await asRole(await makeUser(owner.orgId, "commenter"), "reader");
     const recId = (await rowsOf(owner, T.Tasks)).rows[0].id;
     const hours = await fieldId(T.Tasks, "Hours");
     await updateRecord(editor, recId, { [hours]: 31 });

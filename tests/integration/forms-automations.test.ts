@@ -26,8 +26,8 @@ const asRole = async (ctx: Ctx, role: string) => { await db.update(memberships).
 
 beforeAll(async () => {
   const org = await makeOrg("Forms"); orgId = org.id;
-  owner = await asRole(await makeUser(org.id, "org_admin"), "owner");
-  editor = await asRole(await makeUser(org.id, "production_manager"), "editor");
+  owner = await asRole(await makeUser(org.id, "owner"), "owner");
+  editor = await asRole(await makeUser(org.id, "editor"), "editor");
   const r = await createBaseFromSpec(owner, { name: "Intake", tables: [
     { name: "Requests", fields: [{ name: "Title", type: "singleLineText" }, { name: "Kind", type: "singleSelect", choices: ["Bug", "Idea"] }, { name: "Steps", type: "longText" }, { name: "Urgent", type: "checkbox" }],
       records: [{ Title: "Old bug", Kind: "Bug" }, { Title: "Old idea", Kind: "Idea" }, { Title: "Another idea", Kind: "Idea" }] },
@@ -85,7 +85,7 @@ describe("public forms, form trigger and notify action", () => {
     await expect(submitPublicForm(token, { [F.Title]: "Late", [F.Kind]: choice.Idea })).rejects.toThrow(/closed/);
   });
   it("notify refuses people outside the workspace", async () => {
-    const outsider = await makeUser((await makeOrg("Other")).id, "crew");
+    const outsider = await makeUser((await makeOrg("Other")).id, "commenter");
     await expect(saveAutomation(owner, baseId, { name: "Bad", trigger: { type: "record_created", tableId: T.Requests }, actions: [{ type: "notify", userIds: [outsider.userId], message: "hi" }] })).rejects.toThrow(/members of this workspace/);
   });
 });

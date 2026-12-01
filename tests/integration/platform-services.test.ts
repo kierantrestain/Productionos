@@ -35,8 +35,8 @@ const asRole = async (ctx: Ctx, role: string) => { await db.update(memberships).
 
 beforeAll(async () => {
   const org = await makeOrg("Services"); orgId = org.id; orgSlug = org.slug;
-  owner = await asRole(await makeUser(org.id, "org_admin"), "owner");
-  editor = await asRole(await makeUser(org.id, "production_manager"), "editor");
+  owner = await asRole(await makeUser(org.id, "owner"), "owner");
+  editor = await asRole(await makeUser(org.id, "editor"), "editor");
   const r = await createBaseFromSpec(owner, { name: "Sales", tables: [
     { name: "Deals", fields: [{ name: "Deal", type: "singleLineText" }, { name: "Stage", type: "singleSelect", choices: ["Open", "Won", "Lost"] }, { name: "Value", type: "currency" }, { name: "Close", type: "date" }, { name: "Kickoff", type: "link", linkTo: "Projects", inverseName: "Deal" }],
       records: [{ Deal: "A", Stage: "Open", Value: 100, Close: "2027-01-10" }, { Deal: "B", Stage: "Won", Value: 300, Close: "2027-02-10" }, { Deal: "C", Stage: "Won", Value: 50, Close: "2027-02-20" }] },

@@ -26,7 +26,7 @@ beforeAll(async () => {
   process.env.AI_PROVIDER = "local"; process.env.LOCAL_AI_BASE_URL = "http://models.internal:11434/v1"; process.env.LOCAL_AI_MODEL = "qwen2.5:14b";
   __setLocalAiFetcher(async (url, init) => { const body = JSON.parse(String(init?.body)); seen.push({ url, ...body }); return new Response(JSON.stringify(reply(body)), { status: 200, headers: { "Content-Type": "application/json" } }); });
   const org = await makeOrg("PrivateAI");
-  const u = await makeUser(org.id, "org_admin"); await db.update(memberships).set({ platformRole: "owner" }).where(and(eq(memberships.userId, u.userId), eq(memberships.orgId, org.id)));
+  const u = await makeUser(org.id, "owner"); await db.update(memberships).set({ platformRole: "owner" }).where(and(eq(memberships.userId, u.userId), eq(memberships.orgId, org.id)));
   owner = (await contextForUser(u.userId, org.id))!;
   baseId = (await createBaseFromSpec(owner, { name: "Ops", tables: [{ name: "Tasks", fields: [{ name: "Task", type: "singleLineText" }], records: [{ Task: "Ship it" }] }] })).baseId;
 });

@@ -1,8 +1,8 @@
 {
-  "name": "bang-on-production-os",
-  "version": "0.1.0",
+  "name": "bang-on-os",
+  "version": "1.0.0-rc.1",
   "private": true,
-  "description": "Bang On Production OS — unified film, TV, documentary, commercial and studio production management platform.",
+  "description": "Bang On OS \u2014 AI-native business operating system: databases, apps, automations, agents, reports and integrations without code.",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=20"
@@ -18,13 +18,13 @@
     "db:seed:demo": "tsx scripts/seed-demo.ts",
     "db:reset": "tsx scripts/reset-db.ts",
     "jobs:run": "tsx scripts/run-jobs.ts",
-    "import:airtable": "tsx scripts/import-airtable.ts",
     "import:airtable-pack": "tsx scripts/import-airtable-pack.ts",
     "backup": "bash scripts/backup.sh",
     "restore": "bash scripts/restore.sh",
     "test": "vitest run",
     "test:e2e": "playwright test --trace off",
-    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "admin:grant": "tsx scripts/platform-admin.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",

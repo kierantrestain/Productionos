@@ -1,6 +1,6 @@
 /**
  * The one Bang On OS theme: Astryx neutral + blue action accent and a calm light working surface.
- * Every screen (workspace, bases, builder, published apps, Production Suite) reads these tokens.
+ * Every screen (workspace, bases, builder, published apps) reads these tokens.
  * Tuples are [light, dark].
  */
 import { defineTheme } from "@astryxdesign/core/theme";

@@ -9,50 +9,6 @@ import { BUSINESS_PACKS, businessSpec } from "./business-os";
 export interface TemplateMeta { key: string; name: string; description: string; category: string; icon: string; color: string }
 
 const T: Record<string, TemplateMeta & { spec: () => BaseSpec }> = {
-  production: {
-    key: "production", name: "Production OS", category: "Media & production", icon: "clapperboard", color: "red",
-    description: "Productions, episodes, scenes, shot lists, shoot days, cast & crew, locations, kit, budget and deliverables — fully linked.",
-    spec: () => ({ name: "Production OS", icon: "clapperboard", color: "red", tables: [
-      { name: "Productions", fields: [
-        { name: "Title", type: "singleLineText" }, { name: "Format", type: "singleSelect", choices: ["Series", "Film", "Documentary", "Gameshow", "Commercial", "Podcast", "Live event"] },
-        { name: "Stage", type: "singleSelect", choices: [{ name: "Development", color: "gray" }, { name: "Pre-production", color: "yellow" }, { name: "Shooting", color: "red" }, { name: "Post", color: "purple" }, { name: "Delivered", color: "green" }] },
-        { name: "Start", type: "date" }, { name: "Delivery date", type: "date" },
-        { name: "Episodes", type: "link", linkTo: "Episodes", inverseName: "Production" },
-        { name: "Budget lines", type: "link", linkTo: "Budget", inverseName: "Production" },
-        { name: "Approved budget", type: "rollup", via: "Budget lines", target: "Approved", fn: "sum" },
-        { name: "Actual spend", type: "rollup", via: "Budget lines", target: "Actual", fn: "sum" },
-        { name: "Variance", type: "formula", formula: "{Approved budget} - {Actual spend}" },
-        { name: "Days to delivery", type: "formula", formula: "IF({Delivery date}, DATETIME_DIFF({Delivery date}, TODAY(), 'days'), BLANK())" },
-      ], records: [{ Title: "Example: Night Shift S1", Format: "Series", Stage: "Pre-production", Start: "2027-03-01", "Delivery date": "2027-07-31" }],
-        views: [{ name: "By stage", type: "kanban", kanbanBy: "Stage" }] },
-      { name: "Episodes", fields: [
-        { name: "Title", type: "singleLineText" }, { name: "Number", type: "number" },
-        { name: "Status", type: "singleSelect", choices: ["Scripting", "Prep", "Shooting", "Edit", "Delivered"] },
-        { name: "Scenes", type: "link", linkTo: "Scenes", inverseName: "Episode" },
-        { name: "Scene count", type: "count", via: "Scenes" }, { name: "Delivery", type: "date" },
-      ], records: [{ Title: "Pilot", Number: 1, Status: "Prep", Production: "Example: Night Shift S1" }] },
-      { name: "Scenes", fields: [
-        { name: "Scene", type: "singleLineText" }, { name: "Heading", type: "singleLineText" },
-        { name: "INT/EXT", type: "singleSelect", choices: ["INT", "EXT", "INT/EXT"] }, { name: "Day/Night", type: "singleSelect", choices: ["DAY", "NIGHT"] },
-        { name: "Pages (8ths)", type: "number" }, { name: "Status", type: "singleSelect", choices: ["Draft", "Ready", "Scheduled", "Shot", "In post"] },
-        { name: "Location", type: "link", linkTo: "Locations", inverseName: "Scenes" }, { name: "Cast", type: "link", linkTo: "People", inverseName: "Scenes" },
-        { name: "Kit", type: "link", linkTo: "Kit", inverseName: "Scenes" }, { name: "Shoot day", type: "link", linkTo: "Shoot days", inverseName: "Scenes", singleRecord: true },
-        { name: "Shots", type: "link", linkTo: "Shots", inverseName: "Scene" }, { name: "Shot count", type: "count", via: "Shots" },
-        { name: "Director notes", type: "longText" },
-      ], records: [{ Scene: "1", Heading: "Café opens", "INT/EXT": "INT", "Day/Night": "NIGHT", "Pages (8ths)": 12, Status: "Ready", Episode: "Pilot", Location: "Example Café" }],
-        views: [{ name: "Stripboard", type: "kanban", kanbanBy: "Status" }] },
-      { name: "Shots", fields: [{ name: "Shot", type: "singleLineText" }, { name: "Type", type: "singleSelect", choices: ["WS", "MS", "CU", "ECU", "OTS", "POV", "Insert"] }, { name: "Movement", type: "singleSelect", choices: ["Static", "Pan", "Dolly", "Handheld", "Gimbal", "Crane"] }, { name: "Description", type: "longText" }, { name: "Done", type: "checkbox" }] },
-      { name: "Shoot days", fields: [{ name: "Day", type: "singleLineText" }, { name: "Date", type: "date" }, { name: "Call time", type: "singleLineText" }, { name: "Unit base", type: "link", linkTo: "Locations", inverseName: "Unit base for" }, { name: "Scene count", type: "count", via: "Scenes" }, { name: "Pages", type: "rollup", via: "Scenes", target: "Pages (8ths)", fn: "sum" }],
-        views: [{ name: "Calendar", type: "calendar", dateField: "Date" }] },
-      { name: "People", fields: [{ name: "Name", type: "singleLineText" }, { name: "Role", type: "singleSelect", choices: ["Cast", "Crew", "Contributor", "Client"] }, { name: "Department", type: "singleLineText" }, { name: "Email", type: "email" }, { name: "Phone", type: "phone" }, { name: "Day rate", type: "currency" }, { name: "Contract signed", type: "checkbox" }] },
-      { name: "Locations", fields: [{ name: "Name", type: "singleLineText" }, { name: "Address", type: "longText" }, { name: "Status", type: "singleSelect", choices: ["Scouted", "Hold", "Confirmed"] }, { name: "Parking", type: "longText" }, { name: "Nearest A&E", type: "singleLineText" }], records: [{ Name: "Example Café", Status: "Confirmed" }] },
-      { name: "Kit", fields: [{ name: "Item", type: "singleLineText" }, { name: "Kind", type: "singleSelect", choices: ["Prop", "Wardrobe", "Equipment", "Set"] }, { name: "Quantity", type: "number" }, { name: "Status", type: "singleSelect", choices: ["Available", "Booked", "Checked out", "Maintenance"] }] },
-      { name: "Budget", fields: [{ name: "Line", type: "singleLineText" }, { name: "Code", type: "singleLineText" }, { name: "Estimate", type: "currency" }, { name: "Approved", type: "currency" }, { name: "Actual", type: "currency" }, { name: "Variance", type: "formula", formula: "{Approved} - {Actual}" }],
-        records: [{ Line: "Camera & lighting", Code: "500", Estimate: 0, Approved: 0, Actual: 0, Production: "Example: Night Shift S1" }] },
-      { name: "Deliverables", fields: [{ name: "Deliverable", type: "singleLineText" }, { name: "Episode", type: "link", linkTo: "Episodes", inverseName: "Deliverables" }, { name: "Due", type: "date" }, { name: "Status", type: "singleSelect", choices: ["Pending", "In progress", "QC", "Approved", "Delivered"] }, { name: "Spec", type: "longText" }],
-        views: [{ name: "Board", type: "kanban", kanbanBy: "Status" }] },
-    ] }),
-  },
   crm: {
     key: "crm", name: "Sales CRM", category: "Sales", icon: "handshake", color: "blue",
     description: "Companies, contacts and deals with pipeline stages, weighted value and next steps.",

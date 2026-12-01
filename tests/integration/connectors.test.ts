@@ -27,8 +27,8 @@ beforeAll(async () => {
   process.env.COMPOSIO_API_KEY = "test-not-real"; process.env.ANTHROPIC_API_KEY ??= "test-not-real";
   process.env.OPENAI_SIWC_CLIENT_ID = "test-client"; process.env.SECRET_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
   const org = await makeOrg("Connectors");
-  owner = await asRole(await makeUser(org.id, "org_admin"), "owner");
-  editor = await asRole(await makeUser(org.id, "production_manager"), "editor");
+  owner = await asRole(await makeUser(org.id, "owner"), "owner");
+  editor = await asRole(await makeUser(org.id, "editor"), "editor");
   baseId = (await createBaseFromSpec(owner, { name: "CRM", tables: [{ name: "Deals", fields: [{ name: "Deal", type: "singleLineText" }], records: [{ Deal: "Acme" }] }] })).baseId;
   C.__setComposioFetcher(async (url, init) => {
     const u = new URL(url); const method = init?.method ?? "GET"; const body = init?.body ? JSON.parse(String(init.body)) : undefined;

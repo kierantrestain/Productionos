@@ -17,7 +17,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { closeDb, db } from "@/db";
 import { memberships, organisations } from "@/db/schema";
 import { contextForUser } from "@/server/auth/sessions";
-import { createOrganisation, createUserWithMembership } from "@/server/services/admin";
+import { createOrganisation, createUserWithMembership } from "@/server/auth/account";
 import { importPack, loadPack, reportMarkdown } from "@/server/migration/airtable-pack";
 
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] : undefined; };
@@ -34,7 +34,7 @@ async function main() {
     if (!email) throw new Error("--create-org needs --owner-email");
     org = await createOrganisation({ name: arg("create-org")!, slug, isDemo: false });
     // Random password is never printed: the owner signs in via password reset / invite flow.
-    await createUserWithMembership({ orgId: org.id, email, name: "Import owner", password: randomBytes(24).toString("base64url"), role: "org_admin", platformRole: "owner" });
+    await createUserWithMembership({ orgId: org.id, email, name: "Import owner", password: randomBytes(24).toString("base64url"), platformRole: "owner" });
     console.log(`Created organisation "${org.name}" (${slug}) with owner ${email}`);
   }
   if (!org) throw new Error(`Organisation "${slug}" not found (use --create-org for a new local/staging org)`);

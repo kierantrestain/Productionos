@@ -1,21 +1,27 @@
 import { redirect } from "next/navigation";
-import { needsSetup } from "@/server/services/admin";
-import { SetupForm } from "./form";
+import { needsSetup, setupTokenRequired } from "@/server/auth/account";
+import { AuthShell } from "@/components/auth/auth-shell";
+import { AuthForm, type AuthField } from "@/components/auth/auth-form";
+import { setupAction } from "../actions";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
 export const metadata = { title: "Set up Bang On OS" };
 
-export default async function SetupPage() {
+/** Dedicated installations only: create the first owner once, guarded by the installer's SETUP_TOKEN. */
+export default async function SetupPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   if (!(await needsSetup())) redirect("/login");
+  const { token } = await searchParams;
+  const fields: AuthField[] = [
+    ...(setupTokenRequired() ? [{ name: "setupToken", label: "Setup token (printed by the installer)", type: "password", autoComplete: "off", defaultValue: token }] : []),
+    { name: "orgName", label: "Organisation name", placeholder: "Acme Ltd", autoComplete: "organization" },
+    { name: "name", label: "Your name", autoComplete: "name" },
+    { name: "email", label: "Email", type: "email", autoComplete: "username" },
+    { name: "password", label: "Password (10+ characters)", type: "password", minLength: 10, autoComplete: "new-password" },
+  ];
   return (
-    <main className="auth">
-      <div className="auth-card" style={{ width: "min(460px, 100%)" }}>
-        <div className="brand" style={{ padding: "0 0 20px" }}><span className="brand-mark">B</span><div>Bang On OS<small>First-run setup</small></div></div>
-        <h1 style={{ marginBottom: 4 }}>Create your workspace</h1>
-        <p className="muted" style={{ marginBottom: 20 }}>This creates your organisation and its first administrator. It only works once — afterwards, invite your team from Admin.</p>
-        <SetupForm />
-      </div>
-    </main>
+    <AuthShell wide eyebrow="First-run setup" title="Create the first administrator" subtitle="This creates your organisation, its first owner and the installation administrator. It works once — afterwards, invite your team from Settings → Members.">
+      <AuthForm action={setupAction} fields={fields} submit="Create organisation" pendingLabel="Setting up…"
+        extra={<label className="check"><input type="checkbox" name="demo" /> Also create a separate, clearly labelled demo workspace with fictional sample data</label>} />
+    </AuthShell>
   );
 }

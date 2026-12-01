@@ -8,7 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 const PW = process.env.DEMO_PASSWORD ?? "demo-password-local-only";
 async function login(page: Page) {
   page.on("dialog", (d) => { throw new Error(`Native browser dialog appeared: ${d.message()}`); });
-  await page.goto("/login"); await page.fill("#email", "org-admin@demo.productionos.test"); await page.fill("#password", PW);
+  await page.goto("/login"); await page.fill("#email", "owner@demo.bangonos.test"); await page.fill("#password", PW);
   await page.click("button:has-text('Sign in')"); await page.waitForURL((u) => !u.pathname.startsWith("/login"));
 }
 async function firstBase(page: Page) {

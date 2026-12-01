@@ -1,19 +1,25 @@
-import type { Role } from "@/lib/permissions";
-import type { OrgSettingsShape } from "@/lib/customise";
+import type { WorkspaceRole } from "@/lib/permissions";
+import type { OrgSettings } from "@/db/schema";
 
 /** Authenticated request context. Every service call takes one; nothing trusts the client. */
 export interface Ctx {
   userId: string;
   orgId: string;
-  role: Role;
   name: string;
   email: string;
-  personId: string | null;
-  /** "all" for global-production roles; otherwise the productions this user is a member of. */
-  productionIds: "all" | string[];
   orgName: string;
   orgIsDemo: boolean;
-  settings: OrgSettingsShape;
-  /** Role on the base platform (owner | creator | editor | commenter | reader). */
-  platformRole: string;
+  settings: OrgSettings;
+  /** Workspace role in this organisation (owner | creator | editor | commenter | reader | portal). */
+  platformRole: WorkspaceRole;
+  /** Operator of the hosted installation. Grants access to /platform-admin only, never to tenant data. */
+  isPlatformAdmin?: boolean;
+  emailVerified?: boolean;
+  /**
+   * When set, the caller is a machine credential (API/MCP token) or an automation acting with a
+   * capped role; base access is limited to these bases.
+   */
+  baseScope?: string[] | null;
+  /** How the request was authenticated. */
+  via?: "session" | "api_token" | "mcp_token" | "automation" | "system";
 }

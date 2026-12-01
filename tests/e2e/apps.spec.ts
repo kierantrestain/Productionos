@@ -17,7 +17,7 @@ let crmUrl = "";
 
 test.describe.serial("apps built with the no-code builder", () => {
   test("Agency CRM template: live KPIs, navigation, detail page and button action persist", async ({ browser }) => {
-    const p = await login(browser, "org-admin@demo.productionos.test");
+    const p = await login(browser, "owner@demo.bangonos.test");
     await p.goto("/");
     await p.getByLabel("Use app template Agency CRM").first().click();
     await p.waitForURL(/\/a\/agency-crm/, { timeout: 90_000 }); crmUrl = new URL(p.url()).pathname;
@@ -39,7 +39,7 @@ test.describe.serial("apps built with the no-code builder", () => {
   });
 
   test("builder: drag a component, autosave, reload, publish, App mode, rollback", async ({ browser }) => {
-    const p = await login(browser, "org-admin@demo.productionos.test");
+    const p = await login(browser, "owner@demo.bangonos.test");
     await p.goto(crmUrl);
     await p.getByRole("link", { name: /Go to Builder/ }).click();
     await p.waitForURL(/\/builder\//); await p.waitForLoadState("networkidle");
@@ -67,12 +67,12 @@ test.describe.serial("apps built with the no-code builder", () => {
   });
 
   test("client portal: scoped records, request form, and no workspace access", async ({ browser }) => {
-    const owner = await login(browser, "org-admin@demo.productionos.test");
+    const owner = await login(browser, "owner@demo.bangonos.test");
     await owner.goto("/");
     await owner.getByLabel("Use app template Client Portal").first().click();
     await owner.waitForURL(/\/a\/client-portal/, { timeout: 90_000 });
     await owner.context().close();
-    const c = await login(browser, "client-portal@demo.productionos.test", { width: 390, height: 844 });
+    const c = await login(browser, "client-portal@demo.bangonos.test", { width: 390, height: 844 });
     await c.waitForURL(/\/a\/client-portal/);
     const projects = c.getByRole("region", { name: "Your projects" });
     await expect(projects).toContainText("Spring campaign");
@@ -80,7 +80,6 @@ test.describe.serial("apps built with the no-code builder", () => {
     await c.getByRole("region", { name: "Request something" }).getByRole("textbox").first().fill("Please add subtitles (E2E)");
     await c.getByRole("button", { name: "Send request" }).click();
     await expect(c.getByText("Thanks — your account manager has it.")).toBeVisible();
-    await c.goto("/production"); await expect(c).not.toHaveURL(/\/production/);
     for (const path of ["/workspace/members", "/my-work", "/templates", "/workspace/settings"]) { await c.goto(path); await expect(c).toHaveURL(/\/a\//); } // portal visitors never see workspace pages
     const res = await c.request.get("/templates"); expect(res.status()).toBeLessThan(500);
     await c.waitForLoadState("networkidle"); await c.goto(crmUrl); await expect(c.getByText(/not found|could not be found/i)).toBeVisible();

@@ -5,7 +5,7 @@
 import { expect, test, type Browser } from "@playwright/test";
 
 const PW = process.env.DEMO_PASSWORD ?? "demo-password-local-only";
-const DOMAIN = "demo.productionos.test";
+const DOMAIN = "demo.bangonos.test";
 let baseUrl = "";
 
 async function login(browser: Browser, role: string) {
@@ -18,7 +18,7 @@ async function login(browser: Browser, role: string) {
 
 test.describe.serial("base platform", () => {
   test("owner builds from a template, edits, comments and shares a form", async ({ browser }) => {
-    const p = await login(browser, "org-admin");
+    const p = await login(browser, "owner");
     await p.goto("/templates");
     await p.getByLabel("Use template Project tracker").first().click();
     await p.waitForURL(/\/base\/[^/]+\/[^/]+\/[^/]+/, { timeout: 60_000 });
@@ -47,7 +47,7 @@ test.describe.serial("base platform", () => {
   });
 
   test("commenter (free seat) can read but not edit", async ({ browser }) => {
-    const c = await login(browser, "crew");
+    const c = await login(browser, "commenter");
     await c.goto(baseUrl);
     await expect(c.locator(".p-head")).toContainText("commenter · free seat");
     await expect(c.getByLabel("Add field")).toHaveCount(0);

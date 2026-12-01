@@ -95,9 +95,10 @@ export async function finishSso(params: { code?: string | null; state?: string |
   const name = String(payload.name ?? payload.given_name ?? email.split("@")[0]).slice(0, 120);
   let [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
   if (u?.disabledAt) throw forbidden("Your account has been disabled.");
-  if (!u) [u] = await db.insert(users).values({ email, name, passwordHash: null }).returning();
+  if (!u) [u] = await db.insert(users).values({ email, name, passwordHash: null, emailVerifiedAt: new Date() }).returning();
   const [m] = await db.select().from(memberships).where(and(eq(memberships.orgId, s.orgId), eq(memberships.userId, u.id))).limit(1);
-  if (!m) await db.insert(memberships).values({ orgId: s.orgId, userId: u.id, role: "external_reviewer", platformRole: c.defaultRole });
+  if (m?.disabledAt) throw forbidden("Your access to this workspace is suspended.");
+  if (!m) await db.insert(memberships).values({ orgId: s.orgId, userId: u.id, platformRole: c.defaultRole });
   await audit(db, { orgId: s.orgId, userId: u.id, name }, m ? "sso_login" : "sso_provision", "users", u.id, { meta: { issuer: c.issuer, sub: payload.sub } });
   return { userId: u.id, orgId: s.orgId };
 }

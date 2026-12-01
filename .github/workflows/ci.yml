@@ -37,4 +37,4 @@ jobs:
           psql postgres://postgres:postgres@localhost:5432/postgres -c "create database productionos_e2e"
           DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e pnpm db:migrate
           DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e DEMO_PASSWORD=ci-demo-password pnpm db:seed:demo
-          DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e DEMO_PASSWORD=ci-demo-password pnpm test:e2e
+          DATABASE_URL=postgres://postgres:postgres@localhost:5432/productionos_e2e DEMO_PASSWORD=ci-demo-password SIGNUP_MODE=open pnpm test:e2e

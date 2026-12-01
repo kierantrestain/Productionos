@@ -2,7 +2,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
-import { inviteMemberAction, saveSsoAction, setPlatformRoleAction } from "@/app/platform-actions";
+import { inviteMemberAction, removeMemberAction, revokeInviteAction, saveSsoAction, setMemberSuspendedAction, setPlatformRoleAction, transferOwnershipAction } from "@/app/platform-actions";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 const ROLES = [["owner", "Owner", "Everything, including billing, security and roles"], ["creator", "Creator", "Build bases, tables, fields, views and automations"], ["editor", "Editor", "Add and edit records"], ["commenter", "Commenter (free)", "View and comment"], ["reader", "Reader (free)", "View only"], ["portal", "Portal client (free)", "Only their own records in published client portals"]] as const;
 const inp: React.CSSProperties = { width: "100%", height: 34, border: "1px solid var(--color-border)", borderRadius: 6, background: "var(--color-background-surface)", color: "var(--color-text-primary)", font: "inherit", padding: "0 8px" };
@@ -10,7 +11,8 @@ const lbl: React.CSSProperties = { display: "block", fontSize: 12, fontWeight: 6
 const page: React.CSSProperties = { padding: "28px 32px", maxWidth: 1040 };
 
 type Member = { userId: string; name: string; email: string; platformRole: string; seat: string; disabledAt: string | null; lastLoginAt: string | null };
-export function MembersView({ me, isOwner, members }: { me: string; isOwner: boolean; members: Member[] }) {
+type Invite = { id: string; email: string; role: string; expiresAt: string };
+export function MembersView({ me, isOwner, members, invites = [], mailEnabled = false }: { me: string; isOwner: boolean; members: Member[]; invites?: Invite[]; mailEnabled?: boolean }) {
   const router = useRouter();
   const [err, setErr] = useState(""); const [email, setEmail] = useState(""); const [role, setRole] = useState("editor"); const [link, setLink] = useState("");
   const paid = members.filter((m) => m.seat === "paid" && !m.disabledAt).length;
@@ -22,25 +24,40 @@ export function MembersView({ me, isOwner, members }: { me: string; isOwner: boo
         {ROLES.map(([k, l, d]) => <div key={k} className="p-basecard" style={{ display: "block", padding: 12 }}><div className="t">{l}</div><div className="s">{d}</div></div>)}
       </div>
       {isOwner && (
-        <form className="p-basecard" style={{ gap: 8, flexWrap: "wrap", marginBottom: 16 }} onSubmit={async (e) => { e.preventDefault(); setErr(""); setLink(""); const r = await inviteMemberAction(email, role); if (!r.ok) setErr(r.error); else { setLink(`${location.origin}${r.data.link}`); setEmail(""); } }}>
+        <form className="p-basecard" style={{ gap: 8, flexWrap: "wrap", marginBottom: 16 }} onSubmit={async (e) => { e.preventDefault(); setErr(""); setLink(""); const r = await inviteMemberAction(email, role); if (!r.ok) setErr(r.error); else { setLink(`${location.origin}${r.data.link}`); setEmail(""); router.refresh(); } }}>
           <strong style={{ width: "100%" }}>Invite someone</strong>
           <input aria-label="Email" type="email" required placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} style={{ ...inp, flex: 2, minWidth: 200 }} />
           <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} style={{ ...inp, flex: 1, minWidth: 140 }}>{ROLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          <button type="submit" className="p-tbtn on-blue">Create invite link</button>
-          {link && <p style={{ width: "100%", fontSize: 13 }}>Share this one-time link (expires in 7 days; no email is sent): <code style={{ overflowWrap: "anywhere" }}>{link}</code></p>}
+          <button type="submit" className="p-tbtn on-blue">{mailEnabled ? "Send invitation" : "Create invite link"}</button>
+          {link && <p style={{ width: "100%", fontSize: 13 }}>{mailEnabled ? "Invitation emailed. You can also share this one-time link" : "Email isn't configured, so share this one-time link yourself"} (expires in 7 days; people with an existing account must sign in to accept): <code style={{ overflowWrap: "anywhere" }}>{link}</code></p>}
         </form>
+      )}
+      {isOwner && invites.length > 0 && (
+        <section aria-label="Pending invitations" className="p-basecard" style={{ display: "block", marginBottom: 16 }}>
+          <strong>Pending invitations</strong>
+          <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>{invites.map((i) => (
+            <li key={i.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", borderTop: "1px solid var(--color-border)" }}>
+              <span style={{ flex: 1 }}>{i.email} · <span className="chip">{i.role}</span> <span style={{ color: "var(--color-text-secondary)", fontSize: 12 }}>expires {new Date(i.expiresAt).toLocaleDateString("en-GB")}</span></span>
+              <button className="p-tbtn" onClick={async () => { const r = await revokeInviteAction(i.id); if (!r.ok) setErr(r.error); router.refresh(); }}>Revoke</button>
+            </li>))}</ul>
+        </section>
       )}
       {err && <p style={{ color: "var(--color-text-error)", marginBottom: 8 }}>{err}</p>}
       <div className="p-basecard" style={{ display: "block", padding: 0, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
-          <thead><tr style={{ textAlign: "left", fontSize: 12, color: "var(--color-text-secondary)" }}><th style={{ padding: "10px 14px" }}>Name</th><th>Email</th><th>Role</th><th>Seat</th><th style={{ paddingRight: 14 }}>Last sign-in</th></tr></thead>
+          <thead><tr style={{ textAlign: "left", fontSize: 12, color: "var(--color-text-secondary)" }}><th style={{ padding: "10px 14px" }}>Name</th><th>Email</th><th>Role</th><th>Seat</th><th>Last sign-in</th>{isOwner && <th style={{ paddingRight: 14 }}><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>{members.map((m) => (
             <tr key={m.userId} style={{ borderTop: "1px solid var(--color-border)", opacity: m.disabledAt ? 0.5 : 1 }}>
-              <td style={{ padding: "10px 14px" }}>{m.name}{m.userId === me ? " (you)" : ""}</td>
+              <td style={{ padding: "10px 14px" }}>{m.name}{m.userId === me ? " (you)" : ""}{m.disabledAt ? " · suspended" : ""}</td>
               <td style={{ color: "var(--color-text-secondary)" }}>{m.email}</td>
               <td>{isOwner ? <select aria-label={`Role for ${m.name}`} value={m.platformRole} onChange={async (e) => { setErr(""); const r = await setPlatformRoleAction(m.userId, e.target.value); if (!r.ok) setErr(r.error); router.refresh(); }} style={{ height: 30, borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-background-surface)", color: "inherit", font: "inherit" }}>{ROLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select> : m.platformRole}</td>
               <td><span className={`chip ${m.seat === "free" ? "green" : "blue"}`}>{m.seat}</span></td>
-              <td style={{ paddingRight: 14, color: "var(--color-text-secondary)", fontSize: 13 }}>{m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Never"}</td>
+              <td style={{ color: "var(--color-text-secondary)", fontSize: 13 }}>{m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Never"}</td>
+              {isOwner && <td style={{ paddingRight: 14, whiteSpace: "nowrap" }}>{m.userId !== me && <span style={{ display: "inline-flex", gap: 4 }}>
+                <button className="p-tbtn" onClick={async () => { setErr(""); const r = await setMemberSuspendedAction(m.userId, !m.disabledAt); if (!r.ok) setErr(r.error); router.refresh(); }}>{m.disabledAt ? "Restore" : "Suspend"}</button>
+                {m.platformRole !== "portal" && !m.disabledAt && <ConfirmButton label="Make owner" title={`Transfer ownership to ${m.name}?`} body="They become an owner and you become a creator. You'll be signed out of this organisation on other devices." confirmLabel="Transfer ownership" onConfirm={async () => { const r = await transferOwnershipAction(m.userId); if (!r.ok) setErr(r.error); router.refresh(); }} />}
+                <ConfirmButton label="Remove" danger title={`Remove ${m.name}?`} body="They lose access to this organisation only. Their account and any other organisations are unaffected." confirmLabel="Remove member" onConfirm={async () => { const r = await removeMemberAction(m.userId); if (!r.ok) setErr(r.error); router.refresh(); }} />
+              </span>}</td>}
             </tr>
           ))}</tbody>
         </table>

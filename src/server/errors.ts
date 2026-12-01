@@ -1,4 +1,4 @@
-export type AppErrorCode = "unauthenticated" | "forbidden" | "not_found" | "validation" | "conflict" | "blocked";
+export type AppErrorCode = "unauthenticated" | "forbidden" | "not_found" | "validation" | "conflict" | "blocked" | "rate_limited";
 
 export class AppError extends Error {
   constructor(public code: AppErrorCode, message: string, public details?: unknown) {

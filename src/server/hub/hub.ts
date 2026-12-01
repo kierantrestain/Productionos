@@ -144,7 +144,7 @@ export async function changePassword(ctx: Ctx, current: string, next: string) {
   if (!next || next.length < 12) throw invalid("Use at least 12 characters for the new password.");
   const [u] = await db.select().from(users).where(eq(users.id, ctx.userId)).limit(1);
   if (!u || !(await verifyPassword(current, u.passwordHash))) throw invalid("Your current password is incorrect.");
-  await db.update(users).set({ passwordHash: await hashPassword(next) }).where(eq(users.id, ctx.userId));
+  await db.update(users).set({ passwordHash: await hashPassword(next), passwordChangedAt: new Date() }).where(eq(users.id, ctx.userId));
   await audit(db, ctx, "change_password", "users", ctx.userId, {});
 }
 

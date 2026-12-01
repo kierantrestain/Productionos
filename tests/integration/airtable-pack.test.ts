@@ -29,7 +29,7 @@ const counts = async (orgId: string) => {
 
 beforeAll(async () => {
   const org = await makeOrg("Pack import");
-  const u = await makeUser(org.id, "org_admin");
+  const u = await makeUser(org.id, "owner");
   await db.update(memberships).set({ platformRole: "owner" }).where(eq(memberships.userId, u.userId));
   owner = (await contextForUser(u.userId, org.id))!;
 });
