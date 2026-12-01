@@ -55,6 +55,12 @@ export function BaseApp({ data }: { data: BaseData }) {
   const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
   const [viewQ, setViewQ] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Warn before leaving while a cell save is still on its way to the server (a reload would cancel it).
+  const savesInFlight = useRef(0);
+  useEffect(() => {
+    const h = (e: BeforeUnloadEvent) => { if (savesInFlight.current > 0) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", h); return () => window.removeEventListener("beforeunload", h);
+  }, []);
   const view = { ...data.view, config };
 
   useEffect(() => { setRows(data.rows); setCounts(data.commentCounts); setConfig(data.view.config); }, [data]);
@@ -94,7 +100,8 @@ export function BaseApp({ data }: { data: BaseData }) {
   const onEdit = async (cells: CellEdit[]) => {
     const byField = new Map(data.allFields.map((f) => [f.id, f]));
     setRows((rs) => rs.map((r) => { const mine = cells.filter((c) => c.recordId === r.id); if (!mine.length) return r; const v = { ...r.values }; for (const c of mine) v[c.fieldId] = c.value; return { ...r, values: v }; }));
-    const r = await updateCellsAction(cells.map((c) => ({ recordId: c.recordId, fieldId: c.fieldId, value: toServerValue(byField.get(c.fieldId)!, c.value), ...("before" in c ? { expected: toServerValue(byField.get(c.fieldId)!, c.before ?? null) } : {}) })));
+    savesInFlight.current++;
+    const r = await updateCellsAction(cells.map((c) => ({ recordId: c.recordId, fieldId: c.fieldId, value: toServerValue(byField.get(c.fieldId)!, c.value), ...("before" in c ? { expected: toServerValue(byField.get(c.fieldId)!, c.before ?? null) } : {}) }))).finally(() => { savesInFlight.current--; });
     if (!r.ok) { notify(r.error); reload(); return false; }
     reload(); return true;
   };

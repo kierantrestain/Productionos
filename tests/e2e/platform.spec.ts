@@ -25,9 +25,13 @@ test.describe.serial("base platform", () => {
     baseUrl = p.url();
     await p.waitForLoadState("networkidle");
     const first = p.locator(".g-row").first().locator(".g-cell").first();
-    await first.click(); await p.keyboard.type("E2E project"); await p.keyboard.press("Enter");
+    await first.click(); await p.keyboard.type("E2E project");
+    // The grid updates optimistically; wait for the server action that saves the cell before reloading.
+    // (waitForLoadState("networkidle") resolves immediately once the page is already idle, so it can't be used here.)
+    const saved = p.waitForResponse((r) => r.request().method() === "POST" && !!r.request().headers()["next-action"] && (r.request().postData() ?? "").includes("E2E project"));
+    await p.keyboard.press("Enter");
     await expect(first).toHaveText("E2E project");
-    await p.waitForLoadState("networkidle"); // optimistic UI updates before the server confirms
+    expect((await saved).ok()).toBe(true);
     await p.reload();
     await expect(p.locator(".g-row").first().locator(".g-cell").first()).toHaveText("E2E project");
     // Comment from the expanded record.
