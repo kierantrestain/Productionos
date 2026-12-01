@@ -81,10 +81,24 @@ async function assertLinkTargets(tx: Tx, fields: FieldDefLite[], vals: Values) {
   }
 }
 
-/** Mirror link changes onto the inverse field of each affected record. */
+/**
+ * Mirror link changes onto the inverse field of each affected record, enforcing cardinality: when the
+ * inverse side allows only one record (one-to-many / one-to-one), a target already linked elsewhere is
+ * refused. Targets are row-locked first, so two concurrent writers can't both claim the same record.
+ */
 async function syncInverse(tx: Tx, f: FieldDefLite, recordId: string, before: string[], after: string[]) {
   const inv = f.options.inverseFieldId; if (!inv) return;
   const added = after.filter((x) => !before.includes(x)), removed = before.filter((x) => !after.includes(x));
+  if (added.length) {
+    const [invField] = await tx.select({ name: baseFields.name, options: baseFields.options }).from(baseFields).where(eq(baseFields.id, inv)).limit(1);
+    if ((invField?.options as FieldOptions | undefined)?.singleRecord) {
+      const locked = await tx.select({ id: baseRecords.id, data: baseRecords.data }).from(baseRecords).where(inArray(baseRecords.id, added)).orderBy(baseRecords.id).for("update");
+      for (const t of locked) {
+        const cur = ((t.data as Record<string, unknown>)[inv] as string[] | undefined) ?? [];
+        if (cur.some((x) => x !== recordId)) throw conflict(`${f.name}: that record is already linked through “${invField!.name}”, which allows only one. Unlink it there first.`);
+      }
+    }
+  }
   for (const id of added) await tx.execute(sql`update base_records set data = jsonb_set(data, ${`{${inv}}`}::text[], (select coalesce(jsonb_agg(distinct x), '[]'::jsonb) from jsonb_array_elements_text(coalesce(data -> ${inv}, '[]'::jsonb) || ${JSON.stringify([recordId])}::jsonb) x)), updated_at = now() where id = ${id}`);
   for (const id of removed) await tx.execute(sql`update base_records set data = jsonb_set(data, ${`{${inv}}`}::text[], (select coalesce(jsonb_agg(x), '[]'::jsonb) from jsonb_array_elements_text(coalesce(data -> ${inv}, '[]'::jsonb)) x where x <> ${recordId})), updated_at = now() where id = ${id}`);
 }

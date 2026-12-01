@@ -92,9 +92,17 @@ export class Computer {
       if (!link) continue;
       const other = await this.compute(link.options.linkedTableId!);
       const target = other.fields.find((x) => x.id === f.options.targetFieldId);
+      // Conditional lookup / rollup / count: keep only linked records that match (evaluated on computed values).
+      const cond = f.options.conditions?.conditions?.length ? f.options.conditions : null;
+      const keep = (lr: Rec) => {
+        if (!cond) return true;
+        const vals = other.values?.get(lr.id) ?? lr.data;
+        const res = cond.conditions.map((c) => { const cf = other.fields.find((x) => x.id === c.fieldId); if (!cf) return false; const v = vals[cf.id]; return matches(cf, v, c.op, c.value, Array.isArray(v) ? v.map(String).join(" ") : String(v ?? ""), this.now); });
+        return cond.conjunction === "or" ? res.some(Boolean) : res.every(Boolean);
+      };
       for (const r of st.records) {
         const ids = (values.get(r.id)![link.id] as string[] | undefined) ?? [];
-        const linked = ids.map((id) => other.byId.get(id)).filter(Boolean) as Rec[];
+        const linked = (ids.map((id) => other.byId.get(id)).filter(Boolean) as Rec[]).filter(keep);
         if (f.type === "count") { values.get(r.id)![f.id] = linked.length; continue; }
         if (!target) continue;
         const raw = linked.map((lr) => (other.values?.get(lr.id) ?? lr.data)[target.id]).flatMap((x) => (Array.isArray(x) && target.type !== "attachment" ? x : [x]));

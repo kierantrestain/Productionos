@@ -25,9 +25,14 @@ export interface FieldOptions {
   linkedTableId?: string;                 // link
   inverseFieldId?: string;                // link
   singleRecord?: boolean;                 // link: limit to one record
+  pickerViewId?: string;                  // link: choose only from this view of the linked table
+  displayFieldIds?: string[];             // link: extra fields shown in pickers and chips' previews (≤ 3)
+  pickerFilter?: { fieldId: string; matchFieldId: string }; // link: linked record's <fieldId> must match this record's <matchFieldId>
   linkFieldId?: string;                   // lookup / rollup / count
   targetFieldId?: string;                 // lookup / rollup
   rollupFn?: RollupFn;                    // rollup
+  /** lookup / rollup / count: only linked records matching these conditions (fields of the linked table). */
+  conditions?: { conjunction: "and" | "or"; conditions: { fieldId: string; op: string; value?: unknown }[] };
   formula?: string;                       // formula (stored with {fld_id} references)
   resultType?: "text" | "number" | "date" | "boolean";
   prompt?: string;                        // aiText: prompt template with {Field} refs

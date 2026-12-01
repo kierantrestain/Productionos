@@ -172,6 +172,16 @@ export function normaliseOptions(type: FieldType, o: FieldOptions): FieldOptions
     out.validation = { min: num(v.min), max: num(v.max), minLength: num(v.minLength), maxLength: num(v.maxLength), pattern: v.pattern || undefined, message: v.message?.slice(0, 200) || undefined };
   }
   if (type === "aiText") { out.aiMode = o.aiMode === "analyze" || o.aiMode === "research" ? o.aiMode : "text"; if (out.aiMode !== "analyze") delete out.sourceFieldId; }
+  if (type === "link") {
+    const uuid = (x: unknown) => (typeof x === "string" && /^[0-9a-f-]{36}$/i.test(x) ? x : undefined);
+    out.pickerViewId = uuid(o.pickerViewId);
+    out.displayFieldIds = Array.isArray(o.displayFieldIds) ? o.displayFieldIds.map(uuid).filter(Boolean).slice(0, 3) as string[] : undefined;
+    out.pickerFilter = o.pickerFilter && uuid(o.pickerFilter.fieldId) && uuid(o.pickerFilter.matchFieldId) ? { fieldId: o.pickerFilter.fieldId, matchFieldId: o.pickerFilter.matchFieldId } : undefined;
+  }
+  if (["lookup", "rollup", "count"].includes(type) && o.conditions) {
+    const c = o.conditions;
+    out.conditions = Array.isArray(c.conditions) && c.conditions.length ? { conjunction: c.conjunction === "or" ? "or" : "and", conditions: c.conditions.slice(0, 10).filter((x) => typeof x?.fieldId === "string" && typeof x?.op === "string").map((x) => ({ fieldId: x.fieldId, op: x.op, value: x.value })) } : undefined;
+  }
   if (type === "rating") out.max = Math.min(Math.max(o.max ?? 5, 1), 10);
   if (["number", "currency", "percent"].includes(type)) out.precision = Math.min(Math.max(o.precision ?? (type === "currency" ? 2 : 0), 0), 8);
   if (type === "currency") out.symbol = (o.symbol ?? "£").slice(0, 4);
@@ -212,7 +222,7 @@ export async function validateComputed(tx: Tx, tableId: string, type: FieldType,
   return o;
 }
 
-export async function createField(ctx: Ctx, tableId: string, input: { name: string; type: FieldType; options?: FieldOptions; description?: string | null; afterFieldId?: string }) {
+export async function createField(ctx: Ctx, tableId: string, input: { name: string; type: FieldType; options?: FieldOptions; description?: string | null; afterFieldId?: string; /** link: name and cardinality of the field created on the other side */ inverse?: { name?: string; singleRecord?: boolean } }) {
   const { table, access } = await tableContext(ctx, tableId); requireRole(access, "creator", "add fields");
   if (!FIELD_TYPES.includes(input.type)) throw invalid("Unknown field type.");
   const name = input.name?.trim(); if (!name) throw invalid("Name the field.");
@@ -233,8 +243,9 @@ export async function createField(ctx: Ctx, tableId: string, input: { name: stri
       // Two-way relation: create the inverse field in the linked table (or the same table for self-links).
       const targetId = options.linkedTableId!;
       const targetFields = await tx.select().from(baseFields).where(and(eq(baseFields.tableId, targetId), isNull(baseFields.archivedAt)));
-      let invName = table.name; let i = 2; while (targetFields.some((x) => x.name.toLowerCase() === invName.toLowerCase())) invName = `${table.name} ${i++}`;
-      const [inv] = await tx.insert(baseFields).values({ orgId: ctx.orgId, createdBy: ctx.userId, tableId: targetId, name: invName, type: "link", options: { linkedTableId: tableId, inverseFieldId: f.id }, sortOrder: targetFields.length * 2 }).returning();
+      const wanted = input.inverse?.name?.trim().slice(0, 120) || (targetId === tableId ? `${name} (reverse)` : table.name);
+      let invName = wanted; let i = 2; while (targetFields.some((x) => x.name.toLowerCase() === invName.toLowerCase()) || invName.toLowerCase() === name.toLowerCase()) invName = `${wanted} ${i++}`;
+      const [inv] = await tx.insert(baseFields).values({ orgId: ctx.orgId, createdBy: ctx.userId, tableId: targetId, name: invName, type: "link", options: { linkedTableId: tableId, inverseFieldId: f.id, ...(input.inverse?.singleRecord ? { singleRecord: true } : {}) }, sortOrder: targetFields.length * 2 }).returning();
       await tx.update(baseFields).set({ options: { ...options, inverseFieldId: inv.id } }).where(eq(baseFields.id, f.id));
     }
     await audit(tx, ctx, "create_field", "base_fields", f.id, { after: { name, type: input.type } });
@@ -273,6 +284,11 @@ export async function updateField(ctx: Ctx, fieldId: string, patch: { name?: str
         // A link's target table and inverse are fixed at creation (repointing could expose another base's records).
         const c = cur.options as FieldOptions;
         opts = { ...opts, linkedTableId: c.linkedTableId, inverseFieldId: c.inverseFieldId };
+        // Tightening cardinality must not silently drop existing links.
+        if (opts.singleRecord && !c.singleRecord) {
+          const [over] = await tx.execute(sql`select count(*)::int as n from base_records where table_id = ${cur.tableId} and deleted_at is null and jsonb_typeof(data -> ${fieldId}) = 'array' and jsonb_array_length(data -> ${fieldId}) > 1`) as unknown as { n: number }[];
+          if (over?.n) throw invalid(`Can't limit “${cur.name}” to one record: ${over.n} record${over.n === 1 ? " links" : "s link"} to more than one. Unlink the extras first.`);
+        }
       }
       opts = await validateComputed(tx, cur.tableId, newType, opts, fieldId);
       // Turning on uniqueness/required must not leave existing data in violation.
