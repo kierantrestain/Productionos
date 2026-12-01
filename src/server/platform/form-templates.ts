@@ -12,7 +12,7 @@ import type { Ctx } from "../auth/context";
 import { audit } from "../audit";
 import { invalid, notFound } from "../errors";
 import { baseAccess, requireRole } from "./access";
-import { liveConfig, type FormConfig } from "./forms";
+import { formByView, type FormConfig } from "./forms";
 
 type TField = { name: string; type: string; choices?: string[] };
 export type FormTemplate = {
@@ -55,7 +55,9 @@ export async function buildFormTemplate(ctx: Ctx, viewId: string): Promise<{ tem
   if (!v) throw notFound("Form not found.");
   const [table] = await db.select().from(baseTables).where(eq(baseTables.id, v.tableId)).limit(1);
   requireRole(await baseAccess(ctx, table.baseId), "creator", "save form templates");
-  const cfg = liveConfig(v).cfg;
+  // The questions respondents actually see (a form still on its default questions has none stored).
+  const live = await formByView(ctx, viewId);
+  const cfg = { ...live.cfg, items: live.items.map(({ f: _f, ...it }) => it) } as FormConfig; // eslint-disable-line @typescript-eslint/no-unused-vars
   const main = await fieldsOf(v.tableId);
   const tokens = new Map<string, string>(); const fields: FormTemplate["fields"] = {};
   const add = (f: (typeof main)[number], scope: string) => {

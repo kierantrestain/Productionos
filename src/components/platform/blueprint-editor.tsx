@@ -24,16 +24,20 @@ export function BlueprintEditor({ plan, onChange }: { plan: Plan; onChange: (p: 
   const tableNames = plan.tables.map((t) => t.name);
   const counts: Record<string, number> = { Data: plan.tables.length, Relationships: plan.tables.flatMap((t) => t.fields.filter((f) => f.type === "link")).length, Forms: plan.forms?.length ?? 0, Pages: plan.pages.length, Automations: plan.automations.length, Permissions: plan.permissions?.length ?? 0 };
 
-  const renameTable = (old: string, name: string) => set((p) => {
-    const t = p.tables.find((x) => x.name === old)!; t.name = name;
+  // Renames go by position, so a temporarily duplicated name never changes the wrong table; references are
+  // only rewritten when neither the old nor the new name is shared with another table.
+  const renameTable = (ti: number, name: string) => set((p) => {
+    const t = p.tables[ti]; const old = t.name; t.name = name;
+    if (p.tables.some((x, i) => i !== ti && (same(x.name, old) || same(x.name, name)))) return;
     for (const x of p.tables) for (const f of x.fields) if (same(f.linkTo, old)) f.linkTo = name;
     for (const pg of p.pages) { if (same(pg.table, old)) pg.table = name; for (const c of pg.components) if (same(c.table, old)) c.table = name; }
     for (const f of p.forms) if (same(f.table, old)) f.table = name;
     for (const a of p.automations) { if (same(a.table, old)) a.table = name; if (same(a.createIn, old)) a.createIn = name; }
     for (const pm of p.permissions) if (same(pm.table, old)) pm.table = name;
   });
-  const renameField = (table: string, old: string, name: string) => set((p) => {
-    const t = p.tables.find((x) => x.name === table)!; t.fields.find((f) => f.name === old)!.name = name;
+  const renameField = (ti: number, fi: number, name: string) => set((p) => {
+    const t = p.tables[ti]; const table = t.name; const old = t.fields[fi].name; t.fields[fi].name = name;
+    if (t.fields.some((x, i) => i !== fi && (same(x.name, old) || same(x.name, name)))) return;
     const fix = (v: string) => (same(v, old) ? name : v);
     for (const f of t.fields) { f.via = fix(f.via); f.formula = f.formula.replaceAll(`{${old}}`, `{${name}}`); }
     for (const pg of p.pages) for (const c of pg.components) if (same(c.table, table) || (c.type === "record" && same(pg.table, table))) { c.field = fix(c.field); c.groupBy = fix(c.groupBy); c.fields = c.fields.map(fix); c.filter.forEach((x) => (x.field = fix(x.field))); }
@@ -59,13 +63,13 @@ export function BlueprintEditor({ plan, onChange }: { plan: Plan; onChange: (p: 
           {plan.tables.map((t, ti) => (
             <section key={ti} className="p-basecard" style={{ display: "block", padding: 12, marginBottom: 10 }} aria-label={`Table ${t.name}`}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <input className="p-textarea" style={{ fontWeight: 700, flex: 1 }} aria-label="Table name" value={t.name} onChange={(e) => renameTable(t.name, e.target.value)} />
+                <input className="p-textarea" style={{ fontWeight: 700, flex: 1 }} aria-label="Table name" value={t.name} onChange={(e) => renameTable(ti, e.target.value)} />
                 <button type="button" className="p-tbtn" aria-label={`Remove table ${t.name}`} disabled={plan.tables.length < 2} onClick={() => removeTable(t.name)}><Trash2 size={14} /></button>
               </div>
               <table style={{ width: "100%", fontSize: 12, marginTop: 6, borderCollapse: "collapse" }}><tbody>
                 {t.fields.map((f, fi) => (
                   <tr key={fi}>
-                    <td style={{ padding: 2, width: "32%" }}><input className="p-textarea" aria-label={`Field name in ${t.name}`} value={f.name} onChange={(e) => renameField(t.name, f.name, e.target.value)} /></td>
+                    <td style={{ padding: 2, width: "32%" }}><input className="p-textarea" aria-label={`Field name in ${t.name}`} value={f.name} onChange={(e) => renameField(ti, fi, e.target.value)} /></td>
                     <td style={{ padding: 2, width: "22%" }}><select className="p-textarea" aria-label={`Type of ${f.name}`} value={f.type} onChange={(e) => set((p) => { const x = p.tables[ti].fields[fi]; x.type = e.target.value as Field["type"]; if (x.type === "link" && !x.linkTo) x.linkTo = p.tables.find((o) => o.name !== t.name)?.name ?? t.name; })}>
                       {TYPES.filter((ty) => fi > 0 || (!COMPUTED.includes(ty) && ty !== "link")).map((ty) => <option key={ty} value={ty}>{TYPE_LABEL[ty]}</option>)}</select></td>
                     <td style={{ padding: 2 }}>

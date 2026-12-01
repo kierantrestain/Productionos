@@ -28,6 +28,9 @@ describe("editable system blueprint", () => {
     p.forms.pop();
     p.permissions.push({ table: "Visits", create: "editor", edit: "creator", delete: "owner", records: "own" });
     expect(reviewPlan(p)).toEqual([]);
+    // Duplicate names are reported first and plainly.
+    const dupe = structuredClone(p); dupe.tables[1].name = "jobs";
+    expect(reviewPlan(dupe)).toEqual(["Duplicate table name “jobs”: rename one of them."]);
     // A broken reference is reported, not built.
     const broken = structuredClone(p); broken.forms[0].table = "Nope";
     expect(reviewPlan(broken).join(" ")).toMatch(/unknown table “Nope”/);

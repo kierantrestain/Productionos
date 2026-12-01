@@ -67,6 +67,12 @@ describe("form template gallery", () => {
     expect((await listOrgTemplates(owner)).some((t) => t.key.startsWith("form:"))).toBe(false);
   });
 
+  it("a form still on its default questions saves those questions", async () => {
+    const v = await createView(owner, src.T("Items"), { name: "Default form", type: "form" });
+    const { template } = await FT.buildFormTemplate(owner, v.id);
+    expect((template.config.items as { fieldId: string }[]).map((i) => template.fields[i.fieldId]?.name)).toEqual(["Item", "Qty"]);
+  });
+
   it("installs on a compatible table in another base, remapping fields, choices and line items", async () => {
     const saved = (await FT.listFormTemplates(owner)).find((t) => t.name === "Request")!;
     const b = await createBaseFromSpec(owner, spec("Target"));

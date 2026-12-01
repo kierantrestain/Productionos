@@ -34,7 +34,7 @@ test("blueprint: design a system by hand, review relationships, forms and permis
   // A broken edit is caught before building.
   await page.getByRole("tab", { name: /Data/ }).click();
   await page.getByLabel("Table name").nth(1).fill("Items");
-  await expect(page.getByRole("alert")).toContainText(/duplicate table name/i);
+  await expect(page.getByRole("alert").filter({ hasText: /issue/ })).toContainText(/duplicate table name/i);
   await expect(page.getByRole("button", { name: "Approve & build" })).toBeDisabled();
   await page.getByLabel("Table name").nth(1).fill("Visits");
   await expect(page.getByRole("button", { name: "Approve & build" })).toBeEnabled();
@@ -56,7 +56,7 @@ test("form templates: save a form as a template, preview a starter against the t
   const tname = `Intake ${Date.now()}`;
   await dlg.getByLabel("Template name").fill(tname);
   await dlg.getByRole("button", { name: "Save template" }).click();
-  await expect(dlg.getByRole("status")).toContainText(`Saved “${tname}”`);
+  await expect(dlg.getByText(`Saved “${tname}”`)).toBeVisible();
   await dlg.getByRole("button", { name: new RegExp(tname) }).click();
   await expect(dlg.getByRole("region", { name: "Template preview" })).toContainText(/questions match fields/);
   await dlg.getByRole("button", { name: /Internal request/ }).click();

@@ -54,6 +54,13 @@ Automations: internal only (comment or create a linked record); they will be cre
 /** Static check that a plan is internally consistent. Returns problems (empty = OK). */
 export function checkPlan(p: Plan): string[] {
   const out: string[] = [];
+  // Names must be unique first: every other check resolves tables and fields by name.
+  const dup = (names: string[]) => names.find((n, i) => names.findIndex((m) => m.trim().toLowerCase() === n.trim().toLowerCase()) !== i);
+  const dt = dup(p.tables.map((x) => x.name));
+  if (dt !== undefined) return [`Duplicate table name “${dt}”: rename one of them.`];
+  for (const tb of p.tables) { const df = dup(tb.fields.map((f) => f.name)); if (df !== undefined) out.push(`Duplicate field name “${df}” in ${tb.name}.`); }
+  if (p.tables.some((x) => !x.name.trim())) out.push("Every table needs a name.");
+  if (out.length) return out;
   const t = new Map(p.tables.map((x) => [x.name.toLowerCase(), x]));
   const inverses = (name: string) => p.tables.flatMap((x) => x.fields.filter((f) => f.type === "link" && f.linkTo.toLowerCase() === name.toLowerCase()).map(() => x.name));
   const hasField = (table: string, f: string) => { const tb = t.get(table.toLowerCase()); return !!tb && (tb.fields.some((x) => x.name.toLowerCase() === f.toLowerCase()) || inverses(tb.name).some((n) => n.toLowerCase() === f.toLowerCase())); };
