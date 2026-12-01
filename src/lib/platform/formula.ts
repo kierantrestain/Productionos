@@ -145,6 +145,19 @@ const FUNCS: Record<string, (a: V[], now: Date) => V> = {
   DATESTR: (a) => toDate(a[0])?.toISOString().slice(0, 10) ?? null,
   IS_BEFORE: (a) => { const x = toDate(a[0]), y = toDate(a[1]); return !!x && !!y && x < y; }, IS_AFTER: (a) => { const x = toDate(a[0]), y = toDate(a[1]); return !!x && !!y && x > y; },
   IS_SAME: (a) => { const x = toDate(a[0]), y = toDate(a[1]); return !!x && !!y && x.toISOString().slice(0, 10) === y.toISOString().slice(0, 10); },
+  // Airtable compatibility additions.
+  EXP: (a) => Math.exp(toNum(a[0])), LOG: (a) => (a.length > 1 ? Math.log(toNum(a[0])) / Math.log(toNum(a[1])) : Math.log10(toNum(a[0]))),
+  EVEN: (a) => { const n = toNum(a[0]); const r = Math.ceil(Math.abs(n) / 2) * 2; return n < 0 ? -r : r; }, ODD: (a) => { const n = toNum(a[0]); let r = Math.ceil(Math.abs(n)); if (r % 2 === 0) r += 1; return n < 0 ? -r : r; },
+  REGEX_EXTRACT: (a) => { try { const m = new RegExp(toStr(a[1])).exec(toStr(a[0])); return m ? m[0] : null; } catch { return null; } },
+  REGEX_REPLACE: (a) => { try { return toStr(a[0]).replace(new RegExp(toStr(a[1]), "g"), toStr(a[2])); } catch { return toStr(a[0]); } },
+  ENCODE_URL_COMPONENT: (a) => encodeURIComponent(toStr(a[0])), ERROR: () => "#ERROR",
+  DATETIME_PARSE: (a) => { const s = toStr(a[0]).trim(); const f = toStr(a[1] ?? ""); if (/^DD\/MM\/YYYY/i.test(f)) { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); if (m) return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])).toISOString(); } if (/^MM\/DD\/YYYY/i.test(f)) { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); if (m) return new Date(Date.UTC(+m[3], +m[1] - 1, +m[2])).toISOString(); } const d = toDate(s); return d ? d.toISOString() : null; },
+  SECOND: (a) => toDate(a[0])?.getUTCSeconds() ?? null, TIMESTR: (a) => toDate(a[0])?.toISOString().slice(11, 19) ?? null,
+  TONOW: (a, now) => { const d = toDate(a[0]); return d ? Math.floor(Math.abs(now.getTime() - d.getTime()) / 864e5) : null; }, FROMNOW: (a, now) => { const d = toDate(a[0]); return d ? Math.floor(Math.abs(d.getTime() - now.getTime()) / 864e5) : null; },
+  WEEKNUM: (a) => { const d = toDate(a[0]); if (!d) return null; const start = Date.UTC(d.getUTCFullYear(), 0, 1); const dow = new Date(start).getUTCDay(); return Math.floor((Math.floor((d.getTime() - start) / 864e5) + dow) / 7) + 1; },
+  WORKDAY: (a) => { const d = toDate(a[0]); if (!d) return null; let n = toNum(a[1]); const x = new Date(d); const step = n < 0 ? -1 : 1; while (n !== 0) { x.setUTCDate(x.getUTCDate() + step); if (x.getUTCDay() % 6 !== 0) n -= step; } return x.toISOString().slice(0, 10); },
+  ARRAYFLATTEN: (a) => flat(a).flatMap((x) => (Array.isArray(x) ? x : [x])), ARRAYSLICE: (a) => { const arr = flat([a[0]]); const s = toNum(a[1] ?? 1); const e = a.length > 2 ? toNum(a[2]) : undefined; return arr.slice(s > 0 ? s - 1 : s, e === undefined ? undefined : e > 0 ? e : e); },
+  SET_TIMEZONE: (a) => a[0], SET_LOCALE: (a) => a[0],
   WORKDAY_DIFF: (a) => { const x = toDate(a[0]), y = toDate(a[1]); if (!x || !y) return null; let n = 0; const s = x < y ? x : y, e = x < y ? y : x; for (const d = new Date(s); d <= e; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() % 6 !== 0) n++; return x <= y ? n : -n; },
 };
 export const FUNCTION_NAMES = Object.keys(FUNCS).sort();
