@@ -152,3 +152,14 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 - Real email delivery needs a mail provider (`ENABLE_REAL_EMAIL=false` on the hosted project today); scheduled reports and invitations record "not configured" honestly until then.
 - Encrypted credential storage (Airtable/REST sync tokens, ChatGPT connections) needs `SECRET_ENCRYPTION_KEY` on the hosted project.
 - Live external-client MCP connection (Claude.ai / ChatGPT connector) needs a person to connect their own client to the deployed server.
+
+### Release (2026-12-01)
+| Item | Status | Evidence |
+|---|---|---|
+| Merge to `main` | Done | `main` created at 00386b4 (CI green) |
+| Deploy to production-os-peach.vercel.app | Done | production branch fast-forwarded 77bdefc → 00386b4; `/api/health` reports version 1.0.0, commit 00386b4…, 26 migrations; no runtime errors |
+| Version and commit in `/api/health` | Done | `version`, `commit`, `builtAt` |
+| Production browser verification (unauthenticated) | Done | login/refusal/forgot-password/redirects, MCP 401 + OAuth metadata, OpenAPI, API/job 401s, 0 JS errors |
+| Production browser verification (authenticated) | Blocked (credentials) | hosted signup is invitation-only and no production login was available; the same journeys pass in CI E2E |
+| Tag and GitHub release v1.0.0 | Blocked (session permission) | tag push and Releases API refused for this session; command in docs/RELEASE_V1.0.0.md |
+

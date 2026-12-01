@@ -66,3 +66,25 @@ Production deployment results are recorded in the final section below.
 
 Install with `./install.sh`, upgrade with `./upgrade.sh`, back up and restore with `scripts/backup.sh` and
 `scripts/restore.sh`. Full guide: [`SELF_HOSTING.md`](SELF_HOSTING.md).
+
+## Production deployment (2026-12-01)
+
+- Released commit `00386b4` (CI green: typecheck, lint, 213 tests, build, 21/21 E2E). `main` was created at
+  it, and the production branch `claude/zen-volta-h99wya` was fast-forwarded from `77bdefc` (no history rewritten).
+- Before releasing, production `/api/health` showed 16 migrations, confirming preview builds had not touched
+  the production database. The production build applied 0016–0025. The same upgrade had been rehearsed on a
+  copy built by the previous code, with 0 rows lost.
+- `https://production-os-peach.vercel.app/api/health` →
+  `{"ok":true,"version":"1.0.0","commit":"00386b4c819a16b1b0b42955fceaae0e7b6718f6","db":"up","migrations":26}`.
+- Production browser checks (Chromium, no sign-in): `/` → `/login`; a wrong password gets a generic refusal;
+  the forgot-password page renders; protected pages and `/setup` redirect to sign-in; 0 page JavaScript errors.
+- Production HTTP checks: MCP without a token → 401 with a `WWW-Authenticate` resource-metadata header;
+  OAuth protected-resource and authorization-server metadata (S256); OpenAPI 2.1.0 with 9 paths; REST v2
+  without a token → 401; job runner without the secret → 401; security headers present.
+- Vercel runtime errors since the deploy: none.
+- **Not done:** authenticated production workflows. Signup on the hosted service is invitation-only
+  (`SIGNUP_MODE` not set) and no production credentials were available to the release engineer. The same
+  workflows pass in CI and locally against a production build (21 E2E journeys). An owner should sign in once
+  and open a base, an app and Settings → AI to confirm.
+- **Not done:** the git tag and GitHub release. The release session wasn't permitted to publish tags or
+  releases. To publish: `git tag -a v1.0.0 00386b4 -m "Bang On OS 1.0.0" && git push origin v1.0.0`.
