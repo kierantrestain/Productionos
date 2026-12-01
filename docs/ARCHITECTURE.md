@@ -137,6 +137,19 @@ Code: `src/server/platform/automations.ts` and `src/server/workflows/engine.ts`.
   app *draft*, undone on failure and can be rolled back later. Patches never delete data. Generated
   automations are created off. The AI can propose patches, and MCP clients can propose them for a creator to
   approve. The inspect and repair features produce deterministic repair patches.
+- **Editable blueprint** (`src/server/apps/ai-plan.ts`, `src/components/platform/blueprint-editor.tsx`). Before
+  anything is built, the plan is shown as a blueprint you can edit:
+  - tables and fields (type, options, formulas, rollups);
+  - relationships, with a diagram;
+  - forms (questions, and who can submit);
+  - app pages and blocks;
+  - automations, which are always created off;
+  - per-table permissions (minimum role to create, edit and delete; "own records only" visibility).
+
+  Renaming a table or field updates every reference to it. Every edit is re-validated on the server
+  (`reviewPlan`), and building stays disabled while problems remain. A blank blueprint works without any AI
+  connection. Building goes through the same journalled `createSystem` path. Tests:
+  `tests/integration/blueprint.test.ts`.
 
 ## 8. Packages, templates and release channels
 

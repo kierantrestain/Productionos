@@ -31,15 +31,15 @@ export function HomeView({ bases, templates, canCreate, loadDemo, apps = [], app
         <h1 style={{ fontSize: 26, fontWeight: 700, margin: 0, flex: 1 }}>Home</h1>
         {canCreate && <DropdownMenu button={{ label: "Create", variant: "primary", icon: <Plus size={16} /> }} alignment="end" items={[
           { label: "Start from scratch", icon: <FilePlus2 size={16} />, description: "A blank base with one table", onClick: () => setDialog("blank") },
-          { label: "Build with AI", icon: <Sparkles size={16} />, description: "Describe what you need; get tables, fields and views", onClick: () => setDialog("ai") },
-          { label: "Use a template", icon: <LayoutTemplate size={16} />, description: "Production, CRM, projects, content and more", onClick: () => setDialog("templates") },
+          { label: "Build with AI", icon: <Sparkles size={16} />, description: "Describe what you need, or design a blueprint yourself", onClick: () => setDialog("ai") },
+          { label: "Use a template", icon: <LayoutTemplate size={16} />, description: "CRM, projects, operations, recruitment and more", onClick: () => setDialog("templates") },
           { label: "Import a spreadsheet", icon: <Upload size={16} />, description: "CSV or Excel → a new base", onClick: () => setDialog("import") },
         ]} />}
       </div>
       <AppsSection apps={apps} templates={appTemplates} canCreate={canCreate} bases={bases.filter((b) => ["owner", "creator"].includes(b.role)).map((b) => ({ id: b.id, name: b.name }))} />
       <h2 style={{ fontSize: 16, fontWeight: 600, margin: "0 0 12px" }}>Bases</h2>
       {bases.length === 0 ? (
-        <EmptyState title="No bases yet" description="A base is a database for one system — a production, a CRM, a content calendar. Start from scratch, a template, a spreadsheet, or describe it to AI."
+        <EmptyState title="No bases yet" description="A base is a database for one system — a CRM, a project tracker, a purchasing log. Start from scratch, a template, a spreadsheet, or describe it to AI."
           actions={canCreate ? <><Button label="Use a template" variant="primary" onClick={() => setDialog("templates")} /><Button label="Build with AI" onClick={() => setDialog("ai")} /></> : undefined} />
       ) : (
         <div className="p-bases">
