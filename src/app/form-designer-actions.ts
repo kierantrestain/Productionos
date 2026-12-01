@@ -77,3 +77,17 @@ export async function formSubmissionsAction(viewId: string) {
 export async function shareFormAction(viewId: string, share: boolean) {
   return toResult(async () => { const v = await updateView(await requireContext(), viewId, { share }); revalidatePath("/", "layout"); return { shareToken: v.shareToken }; });
 }
+
+// ───────── Form templates ─────────
+export async function formTemplatesAction() {
+  return toResult(async () => { const { listFormTemplates } = await import("@/server/platform/form-templates"); return listFormTemplates(await requireContext()); });
+}
+export async function saveFormTemplateAction(viewId: string, input: { name: string; description?: string }) {
+  return toResult(async () => { const { saveFormTemplate } = await import("@/server/platform/form-templates"); return saveFormTemplate(await requireContext(), viewId, input); });
+}
+export async function previewFormTemplateAction(templateId: string, tableId: string) {
+  return toResult(async () => { const { previewFormTemplate } = await import("@/server/platform/form-templates"); return previewFormTemplate(await requireContext(), templateId, tableId); });
+}
+export async function installFormTemplateAction(templateId: string, tableId: string, name?: string) {
+  return toResult(async () => { const { installFormTemplate } = await import("@/server/platform/form-templates"); const r = await installFormTemplate(await requireContext(), templateId, tableId, name); revalidatePath("/base", "layout"); return r; });
+}

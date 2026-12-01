@@ -51,3 +51,19 @@ files or hidden answers.
   and the submission log — all or nothing.
 - Uploads are bound to the browser session that made them, type-checked against their content, limited per
   response and deleted after 24 hours if never submitted.
+
+## Form templates
+
+Open a form and choose **Templates**:
+- **Save this form as a template.** Saves the questions, layout blocks, logic and settings, referring to fields by name. Saving the same name again creates a new version.
+- **What a template never contains:** responses, record ids, published choice lists (link `viewId`), people lists, password hashes, notification recipients, redirect URLs or branding images. A password-protected form is saved as organisation-only.
+- **Gallery.** Shows your organisation's saved templates (latest version) plus built-in starters: Contact request, Feedback and Internal request. Saved templates are private to the organisation and are not listed among app templates.
+- **Preview.** Lists the template's questions and checks it against the current table.
+  - A question matches a field with the same name and a compatible type. The compatible groups are text/email/URL/phone, number/currency/percent/rating/duration, and date/date-time; select fields match only other select fields of the same type.
+  - Select options are matched by name, and line-item fields are matched in the table linked through the same link field.
+- **Install.** Creates a new form view (creator access required) containing the matched questions.
+  - Questions and conditions whose field is missing are left out and listed.
+  - A table with none of the fields is refused.
+  - Linked-record questions start with no published choice list; choose one before publishing.
+
+Tests: `tests/integration/form-templates.test.ts` (real PostgreSQL).

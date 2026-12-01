@@ -267,7 +267,7 @@ export function BaseApp({ data }: { data: BaseData }) {
           {view.type === "gallery" && <GalleryView {...viewProps} />}
           {view.type === "timeline" && <TimelineView {...viewProps} />}
           {view.type === "list" && <ListView {...viewProps} />}
-          {view.type === "form" && <FormDesigner viewId={data.view.id} viewName={data.view.name} config={config} onConfig={(p) => onConfig(p as ViewConfig)} canEdit={data.view.canEdit && data.can.schema} color={data.base.color} allFields={data.allFields} />}
+          {view.type === "form" && <FormDesigner baseId={data.base.id} viewId={data.view.id} viewName={data.view.name} config={config} onConfig={(p) => onConfig(p as ViewConfig)} canEdit={data.view.canEdit && data.can.schema} color={data.base.color} allFields={data.allFields} />}
         </main>
       </div>
 

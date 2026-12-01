@@ -6,11 +6,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { AlignLeft, Calculator, Copy, Eye, GripVertical, Heading, Image as ImageIcon, Link2, Minus, PanelTop, Plus, Rows3, Send, Trash2, Users } from "lucide-react";
+import { AlignLeft, Calculator, Copy, Eye, LayoutTemplate, GripVertical, Heading, Image as ImageIcon, Link2, Minus, PanelTop, Plus, Rows3, Send, Trash2, Users } from "lucide-react";
 import type { ViewConfig } from "@/db/schema";
 import type { ClientField } from "@/components/platform/types";
 import { formClosed, isBlock, isCondGroup, type CondOp, type FormCond, type FormCondGroup, type FormCondLeaf, type FormItem } from "@/lib/platform/form-logic";
 import { FormRenderer, type FormApi, type RenderForm } from "./form-renderer";
+import { FormTemplatesDialog } from "./form-templates-dialog";
 import * as A from "@/app/form-designer-actions";
 
 type Cfg = NonNullable<ViewConfig["form"]> & { items?: FormItem[]; access?: { mode: string }; maxResponses?: number; onePerRespondent?: boolean; dedupe?: { fieldIds: string[]; message?: string }; notify?: string[]; branding?: { accent?: string; logoUrl?: string; coverUrl?: string } };
@@ -32,13 +33,14 @@ const OPS: { op: CondOp; label: string; needs?: boolean }[] = [
 ];
 const lbl: React.CSSProperties = { display: "grid", gap: 4, fontSize: 12, fontWeight: 600, color: "var(--color-text-secondary)", marginBottom: 10 };
 
-export function FormDesigner({ viewId, viewName, config, onConfig, canEdit, color, allFields }: { viewId: string; viewName: string; config: ViewConfig; onConfig: (patch: Partial<ViewConfig>) => void | Promise<void>; canEdit: boolean; color: string; allFields: ClientField[] }) {
+export function FormDesigner({ viewId, viewName, config, onConfig, canEdit, color, allFields, baseId }: { baseId?: string; viewId: string; viewName: string; config: ViewConfig; onConfig: (patch: Partial<ViewConfig>) => void | Promise<void>; canEdit: boolean; color: string; allFields: ClientField[] }) {
   const cfg = (config.form ?? {}) as Cfg;
   const [data, setData] = useState<DData | null>(null);
   const [tab, setTab] = useState<"build" | "settings" | "share" | "responses">("build");
   const [sel, setSel] = useState<string | null>(null);
   const [preview, setPreview] = useState<RenderForm | null>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
   const [msg, setMsg] = useState("");
   const loadData = useCallback(async () => { const r = await A.formDesignerDataAction(viewId); if (r.ok) setData(r.data as DData); else setMsg(r.error); }, [viewId]);
   const loadPreview = useCallback(async () => { const r = await A.formPreviewAction(viewId); if (r.ok) setPreview(r.data as unknown as RenderForm); }, [viewId]);
@@ -99,9 +101,11 @@ export function FormDesigner({ viewId, viewName, config, onConfig, canEdit, colo
           {(["build", "settings", "share", "responses"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{{ build: "Build", settings: "Settings", share: "Share", responses: "Responses" }[t]}</button>)}
         </div>
         <span className="fd-status" role="status">{data ? (data.liveVersion ? (data.draftDiffers ? `Live: v${data.liveVersion} · unpublished changes` : `Live: v${data.liveVersion}`) : "Not published yet: respondents see the current draft") : ""}</span>
+        <button type="button" className="p-tbtn" disabled={!data || !baseId} onClick={() => setShowTemplates(true)}><LayoutTemplate size={14} />Templates</button>
         <button type="button" className={`p-tbtn ${showPreview ? "on-blue" : ""}`} onClick={() => setShowPreview((x) => !x)}><Eye size={14} />Preview</button>
         <button type="button" className="p-tbtn on-blue" disabled={!data?.draftDiffers} onClick={async () => { const r = await A.publishFormAction(viewId); setMsg(r.ok ? `Published v${r.data.version}.` : r.error); loadData(); }}><Send size={14} />Publish</button>
       </div>
+      {showTemplates && data && baseId && <FormTemplatesDialog viewId={viewId} viewName={viewName} tableId={data.tableId} baseId={baseId} onClose={() => setShowTemplates(false)} />}
       {formClosed(cfg as never) && <p className="fb-closed" role="status" style={{ margin: 0 }}>This form is closed. People with the link see a closed message.</p>}
       {msg && <p role="status" className="fd-msg">{msg}<button type="button" aria-label="Dismiss" onClick={() => setMsg("")}>×</button></p>}
       {tab === "build" && (

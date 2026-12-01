@@ -188,7 +188,7 @@ export async function saveAsTemplate(ctx: Ctx, appId: string, input: { name: str
 }
 
 export async function listOrgTemplates(ctx: Ctx) {
-  const rows = await db.select().from(orgTemplates).where(and(eq(orgTemplates.orgId, ctx.orgId), isNull(orgTemplates.archivedAt))).orderBy(desc(orgTemplates.createdAt));
+  const rows = (await db.select().from(orgTemplates).where(and(eq(orgTemplates.orgId, ctx.orgId), isNull(orgTemplates.archivedAt))).orderBy(desc(orgTemplates.createdAt))).filter((r) => !r.key.startsWith("form:")); // form templates have their own gallery
   const latest = new Map<string, typeof rows[number]>();
   for (const r of rows) if (!latest.has(r.key) || latest.get(r.key)!.version < r.version) latest.set(r.key, r);
   return [...latest.values()].map((r) => ({ id: r.id, key: r.key, version: r.version, name: r.name, description: r.description, preview: previewPackage(r.package as unknown as AppPackage), versions: rows.filter((x) => x.key === r.key).map((x) => x.version) }));
@@ -205,7 +205,7 @@ export function previewPackage(p: AppPackage) {
 
 export async function installOrgTemplate(ctx: Ctx, templateId: string, name?: string) {
   const [t] = await db.select().from(orgTemplates).where(and(eq(orgTemplates.id, templateId), eq(orgTemplates.orgId, ctx.orgId))).limit(1);
-  if (!t) throw notFound("Template not found.");
+  if (!t || t.key.startsWith("form:")) throw notFound("Template not found.");
   const r = await importPackage(ctx, t.package, { name: name ?? t.name });
   await db.update(apps).set({ templateKey: `org:${t.key}@${t.version}` }).where(eq(apps.id, r.appId));
   return r;
