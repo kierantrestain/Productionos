@@ -1,6 +1,7 @@
 /**
- * Object storage. `local` writes to ./storage for development only; production must use `s3`
- * (any S3-compatible provider: AWS S3, Cloudflare R2, Backblaze B2 …). Bytes never go to Postgres.
+ * Object storage. `local` writes to ./storage for development only. Production uses `s3` (any
+ * S3-compatible provider: AWS S3, Cloudflare R2, Backblaze B2, MinIO …) or `db` (bytea in PostgreSQL —
+ * durable and simple for small self-hosted installs; move large media to S3).
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";

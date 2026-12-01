@@ -4,10 +4,16 @@
 `00_MANIFEST.json`, `bases/<name>/{01_schema,02_interfaces,03_automations,04_records,05_mapping}`) into new native
 Bang On OS bases. It never contacts Airtable and never changes the source.
 
+> **Read-only, approval-gated.** Airtable access for migration is read-only (`schema.bases:read` +
+> `data.records:read`). Real customer data is **never** imported into a production organisation without the
+> owner's explicit approval. Rehearse with a dry run and a staging or `--create-org` organisation first. The
+> automated tests use only the synthetic fixture in `tests/fixtures/airtable-pack-synthetic`
+> (`tests/integration/airtable-pack.test.ts`). See also [`MIGRATION.md`](MIGRATION.md).
+
 ```bash
 pnpm import:airtable-pack --dir <pack> --org <org-slug>            # dry run: validates and reports, writes nothing
 pnpm import:airtable-pack --dir <pack> --org <org-slug> --apply    # creates/updates the native bases
-pnpm import:airtable-pack --dir <pack> --org <org-slug> --apply --bases sinaport   # one base (folder, id or name)
+pnpm import:airtable-pack --dir <pack> --org <org-slug> --apply --bases <base>     # one base (folder, id or name)
 ```
 
 `--create-org "<name>" --owner-email <email>` creates a fresh organisation for local or staging rehearsals. The

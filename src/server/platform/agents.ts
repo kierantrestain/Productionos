@@ -1,6 +1,6 @@
 /**
  * Business AI agents (in-app only). Each agent has a name, role, instructions and a set of tables.
- * It runs Claude with tools that READ records using the chatting user's own permissions, and PROPOSE
+ * It runs the configured AI provider (via the provider-neutral router) with tools that READ records using the chatting user's own permissions, and PROPOSE
  * writes (create / update / comment), which land in the approval queue — nothing is written until a
  * person approves it, and approval executes with the approver's permissions. No email, chat-app or
  * external sends. Transcripts are append-only and replayed unchanged.

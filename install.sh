@@ -11,7 +11,7 @@ if [ -f .env ]; then say "Found an existing .env — keeping it. (Delete it to s
   say "Bang On OS setup"
   read -rp "Domain (e.g. os.yourcompany.com, or 'localhost' to try it out): " DOMAIN; DOMAIN=${DOMAIN:-localhost}
   echo "AI: 1) Private — runs on this server, nothing leaves it (needs ~8 GB RAM; a GPU helps)"
-  echo "    2) Claude via Anthropic API (best quality; prompts go to Anthropic)"
+  echo "    2) Pay-per-use Anthropic API (optional and metered; an owner must ALSO allow it in Settings → AI)"
   echo "    3) No AI"
   read -rp "Choose 1/2/3 [1]: " AI; AI=${AI:-1}
   read -rp "Store large files in MinIO object storage instead of the database? [y/N]: " FILES
@@ -20,13 +20,15 @@ if [ -f .env ]; then say "Found an existing .env — keeping it. (Delete it to s
     echo "POSTGRES_PASSWORD=$(gen 32 40)"
     echo "SECRET_ENCRYPTION_KEY=$(openssl rand -base64 32)"
     echo "CRON_SECRET=$(gen 32 48)"
+    echo "SETUP_TOKEN=$(gen 24 32)"
+    if [ "$DOMAIN" = "localhost" ]; then echo "NEXT_PUBLIC_APP_URL=https://localhost"; else echo "NEXT_PUBLIC_APP_URL=https://$DOMAIN"; fi
     if [[ "${FILES:-n}" =~ ^[Yy] ]]; then
       echo "STORAGE_PROVIDER=s3"; echo "STORAGE_ENDPOINT=http://minio:9000"; echo "STORAGE_BUCKET=bangon-files"
       echo "STORAGE_ACCESS_KEY_ID=bangon"; echo "STORAGE_SECRET_ACCESS_KEY=$(gen 32 40)"
     else echo "STORAGE_PROVIDER=db"; fi
     case "$AI" in
       1) echo "AI_PROVIDER=local"; echo "LOCAL_AI_BASE_URL=http://ollama:11434/v1"; echo "LOCAL_AI_MODEL=qwen2.5:7b" ;;
-      2) read -rp "Anthropic API key: " K; echo "AI_PROVIDER=anthropic"; echo "ANTHROPIC_API_KEY=$K" ;;
+      2) read -rsp "Anthropic API key: " K; echo >&2; echo "ENABLE_METERED_AI=true"; echo "AI_PROVIDER=anthropic"; echo "ANTHROPIC_API_KEY=$K" ;;
       *) echo "AI_PROVIDER=off" ;;
     esac
   } > .env
@@ -44,6 +46,7 @@ for i in $(seq 1 90); do
   if docker compose exec -T app wget -qO- http://127.0.0.1:3000/api/health 2>/dev/null | grep -q '"ok":true'; then
     DOMAIN=$(grep '^DOMAIN=' .env | cut -d= -f2)
     say "✓ Bang On OS is running → https://$DOMAIN  (first visit opens the setup page to create the owner account)"
+    grep -q '^SETUP_TOKEN=' .env && echo "  Setup token (asked for on the setup page): $(grep '^SETUP_TOKEN=' .env | cut -d= -f2)"
     grep -q '^AI_PROVIDER=local' .env && echo "  Private AI model downloads in the background: docker compose logs -f ollama-pull"
     exit 0
   fi; sleep 2

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { authenticateToken } from "@/server/auth/tokens";
 import { handleMcp } from "@/server/mcp/server";
 import { hit } from "@/server/rate-limit";
+import { appUrl } from "@/server/mail";
 
 export const maxDuration = 60;
 
@@ -10,7 +11,7 @@ export const maxDuration = 60;
  * (Settings → AI → External AI clients) or an OAuth access token issued to an MCP client.
  */
 const unauthorized = (message: string, status = 401) => NextResponse.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message } }, {
-  status, headers: { "WWW-Authenticate": `Bearer resource_metadata="${process.env.NEXT_PUBLIC_APP_URL ?? ""}/.well-known/oauth-protected-resource"` },
+  status, headers: { "WWW-Authenticate": `Bearer resource_metadata="${appUrl()}/.well-known/oauth-protected-resource"` },
 });
 
 async function authenticate(req: Request) {

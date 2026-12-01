@@ -1,76 +1,161 @@
 # Architecture
 
+This document describes Bang On OS as implemented in this repository. Verification status for each area
+is recorded in [`V1_COMPLETION_TRACKER.md`](V1_COMPLETION_TRACKER.md).
+
 ## 1. Shape of the system
 
 ```
-Browser ──► Next.js App Router (server components + server actions) ──► service layer ──► PostgreSQL
-                    │                                                     │                 ▲
-                    └─ route handlers: /api/attachments, /api/export,     │                 │ outbox (same txn)
-                       /api/search, /api/v1/*, /api/jobs/run, /api/health  └─► storage (S3)  │
-                                                                                  workflow engine ─┘
+Browser ─► Next.js App Router (server components + server actions) ─► service layer (src/server/**) ─► PostgreSQL
+                │                                                          │                          ▲
+                ├─ /api/v2/*           REST (pat_ tokens)                  ├─► object storage          │ outbox (same txn)
+                ├─ /api/mcp            MCP (mcp_ / OAuth tokens)           ├─► AI router ─► adapters   │
+                ├─ /oauth/authorize, /api/oauth/*, /.well-known/*          └─► safe-fetch (outbound)   │
+                ├─ /api/hooks/[token]  inbound automation webhooks                                     │
+                ├─ /api/jobs/run       job runner (Bearer CRON_SECRET) ────────────────────────────────┘
+                └─ /api/health
 ```
 
-* **One write path.** All UI mutations go through `src/app/actions.ts`. Each action resolves the session on the server and calls a permission-checked service in `src/server/**`. Services take an explicit `Ctx` and never read cookies, so they are tested directly against Postgres.
-* **Entity registry** (`src/lib/entities.ts`). This is one declarative definition per entity: fields, types, select options, sensitivity class, read-only workflow fields, scope, children. It drives zod validation, production scoping, field redaction, the editable grids, the generated forms, CSV export and search. 52 registered entities, 77 tables in total.
-* **Specialised services** cover what a generic grid shouldn't do: scheduling and conflicts, call sheets, approvals, finance roll-ups, delivery gating, contracts, messages, imports.
+- **One permission-checked service layer.** UI server actions, REST v2, MCP tools, automations and agents
+  all call the same services in `src/server/**`. Services take an explicit `Ctx`: organisation, user, live
+  role, any token role cap and base scope, and the channel (`session`, `api_token` or `mcp_token`).
+- **Generic platform, no domain code.** Every business system is a configuration of bases, apps and
+  automations. Templates (`src/server/apps/templates.ts`, `system-templates.ts`) are name-based specs
+  resolved by one generic path.
+- **Legacy data.** Migration `0016_bang_on_os_core.sql` moved the embedded Production Suite tables into
+  the `legacy_production` schema with data, constraints and indexes intact. Application code must not use
+  that schema.
 
-## 2. Domain model
+Migrations `0016`–`0023` are the V1 additions. They cover core identity and archiving, automation reliability and
+versions, AI usage, MCP OAuth, record policies, architect runs, app packages and the agent workforce.
 
-`organisation → business_unit → ip_project (show/IP) → production → season → episode/unit → scene/segment → shot → take`, with `shoot_day → schedule_block → day_call` and `call_sheet` (immutable snapshot) alongside it. Post is `media_asset → post_task → edit_version → review_comment → deliverable → release`.
-
-* Productions may have **no episodes** (`uses_episodes=false`): scenes and segments then attach directly to the production. This covers films, commercials, standalone documentaries and studio specials.
-* **Scenes and segments share one table** with `kind`: scene, segment, round, interview, performance, link, VT, ad break, titles. Studio formats get camera-plan, graphics/question-cue and audio fields. Running order is `sort_order`.
-* **Shared entities are never duplicated per production**: `people` (one per human, many `engagements` across productions as cast and/or crew), `companies`, `locations`, `resources` (props, wardrobe, equipment, sets, vehicles, graphics), `contracts`, `rights_entries`.
-* **Money** is stored as bigint minor units plus ISO currency, with VAT in basis points. Estimate, approved, committed, actual and forecast are distinct (see §5).
-* **Lineage**: `source_records` holds a unique key `(org, base, table, record)`, the source hash, the import batch, the target entity and id, the migration status, and raw cells (admin-only).
-
-## 3. Security model
+## 2. Tenancy and security model
 
 | Concern | Implementation |
 |---|---|
-| Tenancy | Every row has `org_id`; every query is scoped with `scopeWhere`; referenced ids are verified to exist in the same org (and the same production for production-scoped targets). |
-| Roles | `src/lib/permissions.ts`: 11 roles × 16 domains read/write grants. Least privilege, deny by default. |
-| Production scoping | `org_admin`, `executive`, `finance_legal` and `commercial` see all productions. Every other role sees only productions it is a member of. Creators are added as members automatically. |
-| Field redaction | `pii` (email, phone, address, emergency contact, dietary): admin, producer, PM, finance/legal only. `rate` (rates, fees, contract values): admin, exec, producer, finance/legal. Redaction applies in API responses, grids, exports and audit history views. |
-| Cast & crew | No finance or people directories. Cast can only read *issued* call sheets for days they are called on. Call-sheet snapshots never contain personal contact details. |
-| Sessions | 32-byte random token; only its SHA-256 is stored. httpOnly, SameSite=Lax, Secure in production. Role changes and disabling a user revoke sessions. |
-| Audit | `audit_events` is append-only, enforced by a DB trigger. Approval decisions are append-only. Issued call sheets are immutable (trigger), apart from the `issued → superseded` transition. |
-| Files | Per-file authorisation on every download, SHA-256 verified on read, blocked executable types, 25 MB cap, `restricted` sensitivity for contracts/people. |
-| Integrations | `/api/v1` bearer tokens (hash stored, scoped, revocable). External systems never get database credentials. |
-| Secrets | Only in environment variables. The hard-coded bearer token in the legacy S’appening contract automation was **not** copied; it is flagged for revocation. |
+| Tenancy | Every tenant row carries `org_id`, and services scope every query to the caller's organisation. Inaccessible bases and records are reported as *not found*, so their existence is not leaked. Hostile two-organisation tests: `tests/integration/tenant-isolation.test.ts`. |
+| Workspace roles | `src/lib/permissions.ts`. `owner` (members, security, connectors, audit, every base), `creator` (builds bases, apps, automations, agents, templates; manages tokens), `editor` (edits records), `commenter` and `reader` (free seats), and `portal` (external client: only published portal apps, scoped to their own records). Anything not granted is denied. |
+| Platform administrator | `users.is_platform_admin`. An installation operator, not a workspace role, and never implied by one. Sees installation health and can lock accounts globally. Has no tenant record access through this flag. Granted with `pnpm admin:grant`. The first owner created at `/setup` is also made platform administrator. |
+| Base, table, field permissions | Effective base role = explicit base membership (`none` = deny), otherwise the workspace role for workspace-visible bases. Private bases admit only members and workspace owners. Table, field and view permissions apply on top (`src/server/platform/access.ts`). |
+| Record-level policies | Per table, people below a threshold role (default `creator`) see only `own` records, or `own_or_assigned` records (via a person field), plus records explicitly shared with them (`record_shares`, reader or editor). Enforced in views, the SQL fast path, search, links, lookups, rollups, counts, the API, comments, history and attachments. Aggregates cover visible rows only (`record-policy.ts`, migration `0020`). |
+| Tenant administration | Owners suspend or remove memberships in their own organisation only. Every organisation keeps at least one owner. Global account locks are a platform-administrator action (`src/server/auth/account.ts`). |
+| Sessions | Random token, of which only the SHA-256 is stored. httpOnly cookie, 14-day lifetime. A password reset revokes existing sessions (`sessions.ts`, `account.ts`). Passwords use scrypt. |
+| Registration | `SIGNUP_MODE=open` (hosted self-service, the default on Vercel) or `closed` (invitation only, the default elsewhere). A dedicated install creates its first owner once at `/setup`. In production this requires `SETUP_TOKEN`. Verification, reset and invitation tokens are hashed, expiring and single-use. Durable rate limits apply to sign-up, failed sign-in, reset, invites and setup. |
+| Tokens | `pat_` (REST) and `mcp_` / `mcpo_` / `mcpr_` (MCP and OAuth). A token is never an independent principal. It acts as its creator's **live** identity, re-resolved on every request, capped by a role ceiling (`max_role`, applied to the workspace and every base role), limited by scopes, an optional base allow-list, expiry and revocation. Removing or demoting the creator narrows or disables their tokens immediately. Portal accounts cannot use tokens (`src/server/auth/tokens.ts`). |
+| Approvals | Agents never write directly. Automations never call external URLs directly. MCP deletions, schema changes and app changes are filed as approvals. Approvals must be decided by a signed-in person: tokens, automations and agents can never approve. On approval the action runs with the **approver's** permissions. Publishing under the owner-approval policy needs an owner other than the requester (`src/server/platform/approvals.ts`). |
+| Audit | `audit_events` is append-only, enforced by a database trigger (migration `0001`). Secrets and hashes are never written to audit payloads. Sensitive actions (tokens, OAuth consent, MCP writes, setup, membership changes) are audited. |
+| Secrets | Stored credentials (sync tokens, SSO secrets, ChatGPT tokens) are encrypted with `SECRET_ENCRYPTION_KEY`. Without the key, storing them is refused; they are never stored in plaintext. |
+| Outbound HTTP | `src/server/net/safe-fetch.ts`: https only, IP validated at connect time (anti-DNS-rebinding), private, loopback, link-local, CGNAT and metadata ranges refused, redirects re-validated per hop, credentials never cross hosts, time and size caps. |
+| Files | Per-file authorisation on download. Storage via `STORAGE_PROVIDER` (`s3`, `db` or `local` for development). |
 
-## 4. Workflow engine
+## 3. AI router
 
-* Business writes and their events commit in **one transaction** (`outbox_events`, unique idempotency key).
-* The worker claims due events with `FOR UPDATE SKIP LOCKED` and a 2-minute lease. Each handler records a `workflow_run` keyed by `workflow+event`, so replays are no-ops.
-* Transient failures retry with exponential backoff (30 s → 1 h) and dead-letter after `max_attempts`. Operators retry from **Automations → Event queue**.
-* `origin = import` events are stored `suppressed`: importing data never sends email, creates signature requests or triggers shot generation.
-* Inline "kick" after user actions makes results visible immediately; cron/`pnpm jobs:run` guarantees durability.
+All AI calls go through `src/server/ai/router.ts`, which has a provider-neutral contract in `types.ts`.
+Adapters live in `src/server/ai/adapters/`: `chatgpt.ts`, `openai-compat.ts` (private model, OpenAI, Gemini
+and xAI) and `anthropic.ts`.
 
-## 5. Business rules (server-enforced)
+- **Default order:** ChatGPT plan → private model → metered APIs (Claude, OpenAI, Gemini, xAI). An owner can
+  turn AI off or set a monthly budget of successful calls (Settings → AI & external clients). The
+  organisation settings can also store a custom order, but no UI control for it exists yet.
+- **Metered APIs are off by default.** They need both operator enablement (`ENABLE_METERED_AI=true`, or the
+  legacy `AI_PROVIDER=anthropic`) **and** the organisation owner's opt-in (`allowMetered`).
+- **No silent paid failover.** If a subscription or private provider fails, the router will not move on to
+  a metered provider unless the owner has opted in.
+- `AI_PROVIDER=off` disables AI. `AI_PROVIDER=local` restricts the installation to the private model.
+- Requests are routed by capability (tools, JSON, vision, PDF, web search). Transient faults get one retry,
+  and calls can be cancelled through `AbortSignal`. Every call, successful or not, is logged to `ai_usage`
+  (migration `0018`).
+- Claude, Gemini and Grok consumer subscriptions are shown honestly as not usable by third-party apps, with
+  MCP offered instead. Details: [`AI_PROVIDERS.md`](AI_PROVIDERS.md).
 
-| Rule | Where |
-|---|---|
-| Initial shot auto-created once per scene when it has a title and director; never duplicated, and manual shots are never touched | `hooks.ts` + `generateInitialShot` (unique `generation_key`) |
-| Spend authority by gross amount: < £1,000 PM · < £10,000 producer · otherwise executive. Budgets and greenlight gates: executive. Contracts: finance/legal | `approvals.ts` |
-| Requesters cannot approve their own requests; rejections need a reason; decisions are immutable | `approvals.ts` + trigger |
-| Imported historical approvals are read-only and never appear as decidable | `approvals.ts` |
-| Committed = approved open POs minus actuals already booked against them. Actual = approved/paid expenses. Forecast = explicit EFC, else max(approved, committed + actual). Variance = approved − forecast | `finance.ts` (unit-tested) |
-| VAT rounded half-up per line; zero-rated lines supported | `finance.ts` |
-| Kit demand = per-day **peak** across a unit's scenes, summed across units on the same date, compared with quantity owned | `conflicts.ts` |
-| Conflicts: time overlap, person double-booked (any production), unavailability, kit overcommitted/unavailable, location clash (non-shared), unconfirmed location, unsigned contract, missing release, scheduled-but-not-called | `conflicts.ts` |
-| Call sheets: issuing with blocking conflicts needs explicit acknowledgement; each issue is a new immutable version | `callsheets.ts` + trigger |
-| Wrap → post: day wrapped, scenes marked shot, one ingest task per day and one edit task per episode (idempotent) | `production-ops.ts` |
-| Deliverable approval: producer/exec only, blocked by uncleared or expired rights on the production or its IP. Delivery requires prior approval | `post-legal.ts` |
-| Contract **signed** requires an attached signature document. Sending without a configured provider marks the contract **blocked**, never sent | `post-legal.ts` |
-| Outbound email: draft → preview → explicit confirmation → outbox dispatch. Without a provider it is marked `blocked_no_provider` | `post-legal.ts`, `engine.ts` |
+## 4. MCP and OAuth
 
-## 6. Integration boundaries
+`/api/mcp` is a Model Context Protocol server: Streamable HTTP transport, JSON responses, POST only, JSON-RPC
+batches of up to 20 messages, 1 MB request cap, and 600 requests per minute per token. Clients authenticate
+with an `mcp_` token or an OAuth 2.1 access token (`mcpo_`). The OAuth server offers dynamic client
+registration, PKCE S256, public clients only, rotating refresh tokens with reuse detection, revocation, and
+RFC 8414 / RFC 9728 metadata, with a consent screen where the person picks the role ceiling, bases and scopes.
+Tools run through the same service layer. Deletions, schema changes and app changes become approvals. Tool
+results are labelled as untrusted customer data. MCP lets a customer's own AI client do the reasoning under
+their own plan. It does **not** give Bang On OS subscription-backed background inference. See [`MCP.md`](MCP.md).
 
-* **SWDR** (screenwriting): `POST /api/v1/integrations/swdr/script-revisions` (scope `scripts:write`) accepts only `approved: true` revisions. It pins `script_revision_ref` on matching scenes and creates missing scenes as drafts. It **never overwrites** existing breakdown content and is idempotent per revision.
-* **Mimic OS**: `GET /api/v1/productions`, `/:id/status`, `/:id/schedule` (versioned JSON, no personal data).
-* **Providers**: mail (Resend adapter) and e-signature adapters are disabled unless configured *and* explicitly enabled. A `test-sink` provider exists only under `NODE_ENV=test`.
+## 5. Automation engine
 
-## 7. Design system
+Code: `src/server/platform/automations.ts` and `src/server/workflows/engine.ts`. Tests:
+`automation-reliability.test.ts` and `automation-studio.test.ts`.
 
-This is an original Bang On identity, informed by the Astryx architecture (MIT, React 19, still beta): CSS custom-property tokens with light/dark themes, dense accessible data display, composable primitives. Astryx is **not** a runtime dependency, because adopting a beta package was judged riskier than a small owned token set. The accent is the studio "tally light" red-orange, reserved for live and actionable states. All styles are in `src/app/globals.css`, with print styles for call sheets, touch-target enlargement for coarse pointers, and reduced-motion support.
+- **Transactional outbox.** Business writes and their events commit together. Workers claim events with
+  `FOR UPDATE SKIP LOCKED` under a 2-minute lease. Transient failures back off exponentially (30 s up to
+  1 h) and dead-letter after the maximum number of attempts. Failures are recorded and surfaced, never
+  reported as success.
+- **Runs.** Each run has a unique idempotency key and is claimed atomically (insert-or-reclaim). Crashed
+  runs are reclaimed after a 10-minute lease. Every side-effecting step records a checkpoint, so a retry
+  skips completed steps. Loops, parallel branches and sub-workflows each have their own checkpoint namespace.
+  Permission and validation errors fail permanently.
+- **Identity.** A run acts as the automation's creator, re-resolved at run time with their live base role.
+  If the creator is removed, suspended or no longer a creator, the run is `blocked`. Saving someone
+  else's automation transfers the run identity to the saver.
+- **Versions.** Definitions are versioned (`automation_versions`, migration `0017`), and a previous version
+  can be restored as a new one.
+- **Schedules.** Hourly, daily or weekly schedules run in local time (per-schedule IANA zone or the
+  organisation's zone) and stay correct across daylight-saving changes.
+- **Safety.** Outbound webhook steps are filed as approvals. Inbound webhooks support replay protection
+  (`Idempotency-Key` / `X-Delivery-Id`) and a payload cap. Chain depth is limited. Imports and syncs never
+  trigger automations. Generated and imported automations are created switched off. Sub-workflow calls have
+  cycle and depth protection.
+- **Job runner.** `POST /api/jobs/run` (Bearer `CRON_SECRET`, or legacy `JOB_SECRET`) drains the outbox and runs due syncs,
+  scheduled automations, waits, agent schedules and tasks, and architect-run recovery. It returns HTTP 500
+  if any part errored.
+
+## 6. Agents and the AI workforce
+
+- **In-base agents** (`src/server/platform/agents.ts`) read records with the chatting user's permissions
+  and propose writes (create, update, comment) into the approval queue. They make no external sends.
+- **Workforce** (`src/server/agents/workforce.ts`, migration `0023`, page `/workforce`). Agent tasks can be
+  manual, scheduled (local time, once per period) or event-triggered (the automation step "assign agent task"),
+  with priorities and dependencies. A task runs as the assigner's live identity, capped by the agent's ceiling
+  (reader to creator). Agents only read and propose, and cannot change their own configuration, ceiling or
+  knowledge status. Tasks are claimed atomically with a lease (one running task per agent), checkpoint each
+  model step, and support cancellation, dependency cascades and up to 3 retries. Daily step budgets and the
+  organisation's AI budget pause tasks rather than failing them. Handoffs go one level deep with no cycles.
+  Knowledge (facts and corrections from people; strategies that need creator approval) is versioned, capped,
+  and retired when reviewed outcomes regress. The workspace assistant is read-only across the bases a person
+  can access. Tests use a mock model (`agent-workforce.test.ts`).
+
+## 7. AI System Architect
+
+`src/server/apps/architect.ts` (migration `0021`, `architect_runs`).
+
+- **Recoverable creation.** Every step of a system-creation run is journalled. On failure, or when the
+  job runner detects a stale run, the journal is replayed backwards to archive what was created, so no
+  orphaned bases, automations or apps remain.
+- **Validation and acceptance.** Every binding (tables, fields, pages, automations, portal scope) is
+  validated. After creation and after each patch, acceptance checks confirm that components load, bindings
+  resolve and automations validate on sample records.
+- **Incremental patches.** Typed operations (add table or field, rename field, set field rules, add page,
+  component or automation) are validated against the live structure, previewed, applied to the schema and the
+  app *draft*, undone on failure and can be rolled back later. Patches never delete data. Generated
+  automations are created off. The AI can propose patches, and MCP clients can propose them for a creator to
+  approve. The inspect and repair features produce deterministic repair patches.
+
+## 8. Packages, templates and release channels
+
+`src/server/apps/packages.ts` (migration `0022`). A package is plain JSON: base structure, app config and
+automations, with every internal id tokenised. Import creates fresh ids, so packages move between
+organisations and between hosted and dedicated installations. Packages never include records (unless the
+exporter opts into a capped sample), secrets, credentials, members, comments or history. Imported automations
+are off, and import runs as a journalled architect run. Any system can be saved as a versioned organisation
+template. Apps support a staging channel (`?env=staging`), config diffs, and a policy where only owners publish
+directly. Creators' publish requests become approvals decided by an owner other than the requester.
+
+## 9. Integrations
+
+- **REST API v2.** See [`API.md`](API.md).
+- **OIDC SSO** per organisation (`src/server/auth/sso.ts`): PKCE, state and nonce, ID tokens verified
+  against JWKS, just-in-time provisioning with a least-privilege role, and owner password break-glass.
+- **Syncs.** One-way sync from a CSV URL, or from Airtable with an encrypted personal access token using read-only GET
+  requests (`sync.ts`). Upserts are keyed by source. Missing rows are reported, never deleted.
+- **Composio** (`src/server/integrations/composio.ts`) is optional. Without `COMPOSIO_API_KEY` it reports
+  "not configured".
+- **Mail.** The Resend adapter is disabled unless `MAIL_PROVIDER`, `MAIL_API_KEY` and `ENABLE_REAL_EMAIL=true`
+  are all set.

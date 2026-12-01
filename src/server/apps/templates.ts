@@ -1,6 +1,6 @@
 /**
  * App templates. Each template = a base spec + an app spec written with table/field NAMES. The same
- * generic resolver turns names into ids and the same renderer runs every app — Agency CRM, Production OS
+ * generic resolver turns names into ids and the same renderer runs every app — Agency CRM, the business systems
  * and Client Portal are configurations, not separate hard-coded applications.
  * All template data is fictional demo data and is labelled as such.
  */
