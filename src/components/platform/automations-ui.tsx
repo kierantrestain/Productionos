@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Dialog } from "@/components/ui/modal";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Zap, Plus, Trash2, Pencil, History, FlaskConical, GitBranch, Sparkles, Send, MessageSquare, PenLine, Link2, FilePlus2, Clock, Webhook, Check, X, FileInput, Bell, SearchCheck, Hourglass , Bot } from "lucide-react";
+import { Zap, Plus, Trash2, Pencil, History, FlaskConical, GitBranch, Sparkles, Send, MessageSquare, PenLine, Link2, FilePlus2, Clock, Webhook, Check, X, FileInput, Bell, SearchCheck, Hourglass, Bot, Play, Variable, Repeat, Split, Workflow } from "lucide-react";
 import { isComputed } from "@/lib/platform/fields";
 import { automationRunsAction, decideApprovalAction, deleteAutomationAction, previewAutomationAction, saveAutomationAction, searchLinkAction } from "@/app/platform-actions";
 import type { Action, Trigger } from "@/server/platform/automations";
@@ -14,7 +14,7 @@ import { ConditionList } from "./toolbar";
 import type { ClientField } from "./types";
 import { confirmDialog } from "@/components/ui/dialogs";
 
-type AMeta = BaseMeta & { members?: { id: string; name: string }[]; agents?: { id: string; name: string }[] };
+type AMeta = BaseMeta & { members?: { id: string; name: string }[]; agents?: { id: string; name: string }[]; callable?: { id: string; name: string }[] };
 type Auto = { id: string; name: string; isEnabled: boolean; trigger: Trigger; actions: Action[]; lastRunAt: string | null; runCount: number; failCount: number; webhookToken: string | null };
 export type ApprovalRow = { id: string; kind: string; summary: string; status: string; source: string; createdAt: string; result: Record<string, unknown> | null };
 const inp: React.CSSProperties = { width: "100%", height: 34, border: "1px solid var(--color-border)", borderRadius: 6, background: "var(--color-background-surface)", color: "var(--color-text-primary)", font: "inherit", padding: "0 8px" };
@@ -26,6 +26,7 @@ const TRIGGERS: Record<Trigger["type"], [string, React.ReactNode]> = {
   schedule: ["On a schedule, for every matching record", <Clock key="s" size={14} />],
   webhook: ["When a webhook is received (creates a record)", <Webhook key="w" size={14} />],
   form_submitted: ["When a form is submitted", <FileInput key="f" size={14} />],
+  manual: ["Only when called (sub-workflow, button, test run or MCP)", <Play key="c" size={14} />],
 };
 const STEPS: Record<Action["type"], [string, React.ReactNode]> = {
   update_record: ["Update the record", <PenLine key="1" size={14} />], update_linked: ["Update linked records", <Link2 key="2" size={14} />],
@@ -36,9 +37,14 @@ const STEPS: Record<Action["type"], [string, React.ReactNode]> = {
   find_update: ["Find records and update each", <SearchCheck key="9" size={14} />],
   wait: ["Wait, then continue", <Hourglass key="10" size={14} />],
   assign_agent_task: ["Assign a task to an AI agent", <Bot key="11" size={14} />],
+  set_variable: ["Set a variable (formula)", <Variable key="12" size={14} />],
+  for_each: ["For each linked record", <Repeat key="13" size={14} />],
+  parallel: ["Run branches in parallel", <Split key="14" size={14} />],
+  run_subworkflow: ["Run a sub-workflow", <Workflow key="15" size={14} />],
 };
 const blank = (t: Action["type"], tableId: string): Action => t === "update_record" ? { type: t, values: {} } : t === "update_linked" ? { type: t, linkFieldId: "", values: {} } : t === "create_record" ? { type: t, tableId, values: {} }
-  : t === "add_comment" ? { type: t, body: "" } : t === "ai_generate" ? { type: t, fieldId: "", prompt: "" } : t === "webhook" ? { type: t, url: "https://" } : t === "notify" ? { type: t, userIds: [], message: "" } : t === "find_update" ? { type: t, tableId, conditions: { conjunction: "and", conditions: [] }, values: {} } : t === "wait" ? { type: t, amount: 1, unit: "days" } : t === "assign_agent_task" ? { type: t, agentId: "", title: "Follow up on {Name}", instructions: "" } : { type: "branch", conditions: { conjunction: "and", conditions: [] }, then: [], else: [] };
+  : t === "add_comment" ? { type: t, body: "" } : t === "ai_generate" ? { type: t, fieldId: "", prompt: "" } : t === "webhook" ? { type: t, url: "https://" } : t === "notify" ? { type: t, userIds: [], message: "" } : t === "find_update" ? { type: t, tableId, conditions: { conjunction: "and", conditions: [] }, values: {} } : t === "wait" ? { type: t, amount: 1, unit: "days" } : t === "assign_agent_task" ? { type: t, agentId: "", title: "Follow up on {Name}", instructions: "" }
+  : t === "set_variable" ? { type: t, name: "total", formula: "" } : t === "for_each" ? { type: t, linkFieldId: "", steps: [] } : t === "parallel" ? { type: t, branches: [[], []] } : t === "run_subworkflow" ? { type: t, automationId: "" } : { type: "branch", conditions: { conjunction: "and", conditions: [] }, then: [], else: [] };
 
 function summary(a: Action[], tableName: (id: string) => string): string {
   return a.map((x) => x.type === "branch" ? `if… (${x.then.length}/${x.else.length} steps)` : x.type === "create_record" ? `create in ${tableName(x.tableId)}` : x.type === "notify" ? `notify ${x.userIds.length + (x.userFieldId ? 1 : 0)} recipient(s)${x.email ? " + email" : ""}${x.slack ? " + Slack" : ""}` : x.type === "wait" ? `wait ${x.amount} ${x.unit}` : x.type === "find_update" ? `update matching in ${tableName(x.tableId)}` : STEPS[x.type][0].toLowerCase()).join(" → ");
@@ -274,6 +280,30 @@ function StepList({ meta, triggerTable, steps, onChange, fieldsOf, depth }: { me
           {act.type === "webhook" && <>
             <input aria-label="Webhook URL" style={inp} value={act.url} onChange={(e) => set(i, { ...act, url: e.target.value })} placeholder="https://hooks.example.com/…" />
             <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 4 }}>Sends the record&apos;s fields as JSON — only after a creator approves it in the queue. Private and non-https addresses are refused.</p>
+          </>}
+          {act.type === "set_variable" && <>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input aria-label="Variable name" style={{ ...inp, width: 160 }} value={act.name} onChange={(e) => set(i, { ...act, name: e.target.value })} />
+              <input aria-label="Variable formula" style={inp} value={act.formula} placeholder={"e.g. {Amount} * 1.2  or  UPPER({Name})  or  {$subtotal} + 10"} onChange={(e) => set(i, { ...act, formula: e.target.value })} />
+            </div>
+            <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 4 }}>Uses the formula language. Refer to fields as {"{Field}"} and earlier variables as {"{$name}"}; later steps can use {"{$"}{act.name || "name"}{"}"} in any text or value.</p>
+          </>}
+          {act.type === "for_each" && <>
+            <select aria-label="Loop over" style={inp} value={act.linkFieldId} onChange={(e) => set(i, { ...act, linkFieldId: e.target.value })}><option value="">Choose a link field</option>{tf.filter((f) => f.type === "link").map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
+            <div style={{ fontSize: 12, fontWeight: 600, marginTop: 8 }}>For each linked record (up to 200), run</div>
+            <StepList meta={meta} triggerTable={(tf.find((f) => f.id === act.linkFieldId)?.options as { linkedTableId?: string } | undefined)?.linkedTableId ?? triggerTable} steps={act.steps} onChange={(s) => set(i, { ...act, steps: s })} fieldsOf={fieldsOf} depth={depth + 1} />
+          </>}
+          {act.type === "parallel" && <>
+            {act.branches.map((b, bi) => (
+              <div key={bi} style={{ borderLeft: "2px solid var(--color-border)", paddingLeft: 8, marginTop: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 600 }}>Branch {bi + 1}{act.branches.length > 2 && <button type="button" className="p-tbtn" onClick={() => set(i, { ...act, branches: act.branches.filter((_, j) => j !== bi) })}>Remove</button>}</div>
+                <StepList meta={meta} triggerTable={triggerTable} steps={b} onChange={(s) => set(i, { ...act, branches: act.branches.map((x, j) => (j === bi ? s : x)) })} fieldsOf={fieldsOf} depth={depth + 1} />
+              </div>))}
+            {act.branches.length < 4 && <button type="button" className="p-tbtn" onClick={() => set(i, { ...act, branches: [...act.branches, []] })}><Plus size={14} />Add branch</button>}
+          </>}
+          {act.type === "run_subworkflow" && <>
+            <select aria-label="Sub-workflow" style={inp} value={act.automationId} onChange={(e) => set(i, { ...act, automationId: e.target.value })}><option value="">Choose a callable automation</option>{(meta.callable ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+            <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 4 }}>Callable automations use the trigger “Only when called”. Cycles are refused; nesting is limited to three levels.</p>
           </>}
           {act.type === "branch" && <>
             <div style={{ fontSize: 12, fontWeight: 600, color: "var(--color-text-secondary)" }}>If the record matches</div>

@@ -14,6 +14,7 @@ import { db } from "@/db";
 import { automationVersions, automationWaits, baseAutomations, baseFields, baseTables, baseViews, memberships, organisations, users, workflowRuns, type ViewConfig } from "@/db/schema";
 import { mailStatus, sendMail } from "../integrations/providers";
 import { cellText } from "@/lib/platform/cell-text";
+import { evaluate, parse, toStored as toStoredFormula } from "@/lib/platform/formula";
 import type { Ctx } from "../auth/context";
 import { contextForUser } from "../auth/sessions";
 import { audit } from "../audit";
@@ -26,7 +27,8 @@ import { addComment, createRecords, updateRecord } from "./records";
 /** Schedules run in local time: `tz` (IANA) or the organisation's timezone. */
 export type Schedule = { every: "hour" | "day" | "week"; hour?: number; weekday?: number; tz?: string };
 export type Trigger = {
-  type: "record_created" | "record_updated" | "record_matches" | "schedule" | "webhook" | "form_submitted";
+  /** "manual": callable only - from buttons, other automations (sub-workflows), MCP or a test run. */
+  type: "record_created" | "record_updated" | "record_matches" | "schedule" | "webhook" | "form_submitted" | "manual";
   /** form_submitted: a specific form view (any form on the table when empty). */
   formViewId?: string;
   tableId: string; watchFieldIds?: string[]; conditions?: ViewConfig["filters"]; schedule?: Schedule;
@@ -46,10 +48,18 @@ export type Action =
   | { type: "wait"; amount: number; unit: "minutes" | "hours" | "days" }
   | { type: "branch"; conditions: NonNullable<ViewConfig["filters"]>; then: Action[]; else: Action[] }
   /** Event-triggered agent work: queue a task for an AI agent (runs in the background, proposals need approval). */
-  | { type: "assign_agent_task"; agentId: string; title: string; instructions?: string };
+  | { type: "assign_agent_task"; agentId: string; title: string; instructions?: string }
+  /** Variables & transformations: evaluate a formula over the record's fields and earlier {$variables}. */
+  | { type: "set_variable"; name: string; formula: string }
+  /** Loop: run the nested steps once for each linked record (max 200), with that record as "this record". */
+  | { type: "for_each"; linkFieldId: string; steps: Action[] }
+  /** Parallel: run 2-4 branches at the same time; the step fails if any branch fails. */
+  | { type: "parallel"; branches: Action[][] }
+  /** Reusable sub-workflow: run another (callable) automation's steps on this record. */
+  | { type: "run_subworkflow"; automationId: string };
 const MAX_DEPTH = 3;
-const ACTION_TYPES = ["update_record", "update_linked", "create_record", "add_comment", "ai_generate", "webhook", "branch", "notify", "find_update", "wait", "assign_agent_task"];
-const TRIGGER_TYPES = ["record_created", "record_updated", "record_matches", "schedule", "webhook", "form_submitted"];
+const ACTION_TYPES = ["update_record", "update_linked", "create_record", "add_comment", "ai_generate", "webhook", "branch", "notify", "find_update", "wait", "assign_agent_task", "set_variable", "for_each", "parallel", "run_subworkflow"];
+const TRIGGER_TYPES = ["record_created", "record_updated", "record_matches", "schedule", "webhook", "form_submitted", "manual"];
 
 export async function listAutomations(ctx: Ctx, baseId: string) {
   const { role } = await baseAccess(ctx, baseId);
@@ -83,12 +93,24 @@ async function validate(baseId: string, trigger: Trigger, actions: Action[]) {
       if (a.type === "notify") { if (!a.message?.trim()) throw invalid("Notification steps need a message."); if (!(a.userIds?.length || a.userFieldId)) throw invalid("Choose who to notify."); if ((a.userIds?.length ?? 0) > 50) throw invalid("Notify at most 50 people per step."); notifyIds.push(...(a.userIds ?? [])); }
       if (a.type === "find_update") { if (!ids.has(a.tableId)) throw invalid("Find steps must search a table of this base."); if (!Object.keys(a.values ?? {}).length) throw invalid("Choose what to update on the found records."); }
       if (a.type === "assign_agent_task" && (!a.agentId || !a.title?.trim())) throw invalid("Choose an agent and give the task a title.");
+      if (a.type === "set_variable") {
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(a.name ?? "")) throw invalid("Variable names use letters, numbers and _ (e.g. total_due).");
+        if (!a.formula?.trim()) throw invalid("Give the variable a formula.");
+        try { parse(a.formula.replace(VAR_REF, "{x}")); } catch (e) { throw invalid(`Variable formula: ${(e as Error).message}`); }
+      }
+      if (a.type === "for_each") { if (!a.linkFieldId) throw invalid("Choose the link field to loop over."); if (depth > 1) throw invalid("Loops can be nested at most two deep."); walk(a.steps, depth + 1); }
+      if (a.type === "parallel") { if (!Array.isArray(a.branches) || a.branches.length < 2 || a.branches.length > 4) throw invalid("Parallel steps need 2-4 branches."); for (const b of a.branches) walk(b, depth + 1); }
+      if (a.type === "run_subworkflow") { if (!a.automationId) throw invalid("Choose the sub-workflow to run."); subs.push(a.automationId); }
       if (a.type === "wait") { if (depth > 0) throw invalid("Wait steps can't go inside an if/else branch."); if (!(a.amount >= 1 && a.amount <= 365) || !["minutes", "hours", "days"].includes(a.unit)) throw invalid("Wait between 1 and 365 minutes, hours or days."); }
       if (a.type === "branch") { walk(a.then, depth + 1); walk(a.else, depth + 1); }
     }
   };
-  const notifyIds: string[] = [];
+  const notifyIds: string[] = []; const subs: string[] = [];
   walk(actions, 0);
+  if (subs.length) {
+    const rows = await db.select({ id: baseAutomations.id, baseId: baseAutomations.baseId, trigger: baseAutomations.trigger }).from(baseAutomations).where(and(inArray(baseAutomations.id, subs), isNull(baseAutomations.archivedAt)));
+    if (rows.length !== new Set(subs).size || rows.some((r) => r.baseId !== baseId || (r.trigger as { type?: string }).type !== "manual")) throw invalid("Sub-workflows must be callable automations (trigger: only when called) in this base.");
+  }
   if (!count) throw invalid("Add at least one step.");
   if (notifyIds.length) {
     const ok = await db.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.orgId, orgId!), inArray(memberships.userId, [...new Set(notifyIds)])));
@@ -167,8 +189,14 @@ export async function automationRuns(ctx: Ctx, id: string) {
  *    success unless every step completed.
  */
 /** Replace {Field name} tokens with the trigger record's plain-text values. */
-function fill(v: unknown, text: Record<string, string>): unknown {
-  return typeof v === "string" ? v.replace(/\{([^{}]+)\}/g, (m, n: string) => text[n.trim().toLowerCase()] ?? m) : v;
+const VAR_REF = /\{\$([A-Za-z0-9_]+)\}/g;
+function fill(v: unknown, text: Record<string, string>, vars?: Map<string, unknown>): unknown {
+  if (typeof v !== "string") return v;
+  return v.replace(/\{([^{}]+)\}/g, (m, n: string) => {
+    const k = n.trim();
+    if (k.startsWith("$")) { const x = vars?.get(k.slice(1)); return x === undefined || x === null ? "" : String(x); }
+    return text[k.toLowerCase()] ?? m;
+  });
 }
 type Auto = typeof baseAutomations.$inferSelect;
 type Snapshot = { values: Record<string, unknown>; text: Record<string, string>; fields: Awaited<ReturnType<typeof runView>>["fields"] };
@@ -200,12 +228,12 @@ type Checkpoint = { done: Set<string>; save: () => Promise<void>; runKey?: strin
 const noCheckpoint = (): Checkpoint => ({ done: new Set(), save: async () => {} });
 
 /** Run (or, with dryRun, describe) the steps for one record. Returns a human-readable step log. */
-async function executeSteps(rc: RunCtx, a: Auto, tableId: string, recordId: string, steps: Action[], depth: number, dryRun: boolean, log: string[], ck: Checkpoint = noCheckpoint(), path = "") {
+async function executeSteps(rc: RunCtx, a: Auto, tableId: string, recordId: string, steps: Action[], depth: number, dryRun: boolean, log: string[], ck: Checkpoint = noCheckpoint(), path = "", vars: Map<string, unknown> = new Map(), stack: string[] = []) {
   const { ctx } = rc;
   const snap = await snapshot(rc, tableId, recordId);
   if (!snap) { log.push("record no longer exists — stopped"); return; }
   const fieldName = (id: string) => snap.fields.find((f) => f.id === id)?.name ?? id;
-  const resolved = (vals: Record<string, unknown>) => Object.fromEntries(Object.entries(vals).map(([k, x]) => [k, fill(x, snap.text)]));
+  const resolved = (vals: Record<string, unknown>) => Object.fromEntries(Object.entries(vals).map(([k, x]) => [k, fill(x, snap.text, vars)]));
   const describe = (vals: Record<string, unknown>, tid = tableId) => Object.entries(vals).map(([k, v]) => `${tid === tableId ? fieldName(k) : k} = ${JSON.stringify(v)}`).join(", ");
   for (const [idx, act] of steps.entries()) {
     const key = `${path}${idx}`;
@@ -215,7 +243,43 @@ async function executeSteps(rc: RunCtx, a: Auto, tableId: string, recordId: stri
       const match = prior ?? !!(await snapshot(rc, tableId, recordId, act.conditions));
       if (prior === null && !dryRun) { ck.done.add(`${key}=${match ? "then" : "else"}`); await ck.save(); }
       log.push(`if conditions → ${match ? "then" : "else"}`);
-      await executeSteps(rc, a, tableId, recordId, match ? act.then : act.else, depth, dryRun, log, ck, `${key}.${match ? "t" : "e"}.`);
+      await executeSteps(rc, a, tableId, recordId, match ? act.then : act.else, depth, dryRun, log, ck, `${key}.${match ? "t" : "e"}.`, vars, stack);
+      continue;
+    }
+    if (act.type === "set_variable") {
+      // Pure: recomputed on every (re)run, so it isn't checkpointed.
+      const varFields = [...vars.keys()].map((n) => ({ id: `var:${n}`, name: `$${n}` }));
+      const ast = parse(toStoredFormula(act.formula, [...snap.fields.map((f) => ({ id: f.id, name: f.name })), ...varFields]));
+      const value = evaluate(ast, (id) => (id.startsWith("var:") ? vars.get(id.slice(4)) : snap.values[id]) as never);
+      vars.set(act.name, value);
+      log.push(`set {$${act.name}} = ${JSON.stringify(value)}`);
+      continue;
+    }
+    if (act.type === "for_each") {
+      const [lf] = await db.select().from(baseFields).where(eq(baseFields.id, act.linkFieldId)).limit(1);
+      const items = ((snap.values[act.linkFieldId] as { id: string }[] | null) ?? []).map((x) => x.id).slice(0, 200);
+      log.push(`for each of ${items.length} linked record(s) via ${fieldName(act.linkFieldId)}`);
+      const linked = (lf?.options as { linkedTableId?: string } | undefined)?.linkedTableId;
+      if (!linked) continue;
+      for (const item of items) await executeSteps(rc, a, linked, item, act.steps, depth, dryRun, log, ck, `${key}.i${item}.`, new Map(vars), stack);
+      continue;
+    }
+    if (act.type === "parallel") {
+      log.push(`in parallel: ${act.branches.length} branches`);
+      const logs = act.branches.map(() => [] as string[]);
+      const settled = await Promise.allSettled(act.branches.map((b, bi) => executeSteps(rc, a, tableId, recordId, b, depth, dryRun, logs[bi], ck, `${key}.p${bi}.`, new Map(vars), stack)));
+      logs.forEach((l, bi) => log.push(...l.map((x) => `  [branch ${bi + 1}] ${x}`)));
+      const failed = settled.find((s) => s.status === "rejected") as PromiseRejectedResult | undefined;
+      if (failed) throw failed.reason;
+      continue;
+    }
+    if (act.type === "run_subworkflow") {
+      if (stack.includes(act.automationId) || act.automationId === a.id) throw new AppError("validation", "Sub-workflow cycle detected - a workflow can't call itself.");
+      if (stack.length >= 3) throw new AppError("validation", "Sub-workflows can be nested at most three deep.");
+      const [sub] = await db.select().from(baseAutomations).where(and(eq(baseAutomations.id, act.automationId), eq(baseAutomations.baseId, a.baseId), isNull(baseAutomations.archivedAt))).limit(1);
+      if (!sub) throw new AppError("not_found", "The sub-workflow no longer exists.");
+      log.push(`run sub-workflow "${sub.name}" (v${sub.version})`);
+      await executeSteps(rc, sub, tableId, recordId, sub.actions as unknown as Action[], depth, dryRun, log, ck, `${key}.s.`, vars, [...stack, a.id]);
       continue;
     }
     if (!dryRun && ck.done.has(key)) { log.push(`step ${key} already completed — skipped on retry`); continue; }
@@ -248,12 +312,12 @@ async function executeSteps(rc: RunCtx, a: Auto, tableId: string, recordId: stri
       // Normal permission checks apply (table create permission + field edit permissions) for the run's identity.
       if (!dryRun) { const [id] = await createRecords(ctx, act.tableId, [vals], { origin: "system", automationDepth: depth + 1 }); log.push(`  → created ${id}`); }
     } else if (act.type === "add_comment") {
-      const body = String(fill(act.body, snap.text));
+      const body = String(fill(act.body, snap.text, vars));
       log.push(`comment: “${body.slice(0, 120)}”`);
       if (!dryRun) await addComment(ctx, recordId, body);
     } else if (act.type === "ai_generate") {
       const { aiConfigured, generateAiText } = await import("./ai");
-      const prompt = String(fill(act.prompt, snap.text));
+      const prompt = String(fill(act.prompt, snap.text, vars));
       log.push(`AI: fill ${fieldName(act.fieldId)} from “${prompt.slice(0, 80)}”`);
       if (!dryRun) {
         if (!(await aiConfigured(ctx))) throw new AppError("blocked", "No AI provider is connected for this automation's owner.");
@@ -263,7 +327,7 @@ async function executeSteps(rc: RunCtx, a: Auto, tableId: string, recordId: stri
       const fromField = act.userFieldId ? ((snap.values[act.userFieldId] as unknown[] | null) ?? []).map((x) => (typeof x === "string" ? x : (x as { id?: string })?.id)).filter(Boolean) as string[] : [];
       const ids = [...new Set([...(act.userIds ?? []), ...fromField])].slice(0, 50);
       const people = ids.length ? await db.select({ id: users.id, name: users.name }).from(users).innerJoin(memberships, and(eq(memberships.userId, users.id), eq(memberships.orgId, ctx.orgId), isNull(memberships.disabledAt))).where(and(inArray(users.id, ids), isNull(users.disabledAt))) : [];
-      const msg = String(fill(act.message, snap.text));
+      const msg = String(fill(act.message, snap.text, vars));
       log.push(`notify ${people.map((p) => p.name).join(", ") || "nobody (no recipients on this record)"}: “${msg.slice(0, 100)}”`);
       if (!dryRun && people.length) await addComment(ctx, recordId, `${people.map((p) => `@[${p.name}](${p.id})`).join(" ")} ${msg}`);
       if (act.email && people.length) {
@@ -363,7 +427,7 @@ export async function runAutomationsForEvent(e: Ev) {
   const out: RunOutcome[] = [];
   for (const a of autos) {
     const t = a.trigger as unknown as Trigger;
-    if (t.tableId !== p.tableId || t.type === "schedule" || t.type === "webhook") continue;
+    if (t.tableId !== p.tableId || t.type === "schedule" || t.type === "webhook" || t.type === "manual") continue;
     if (t.type === "form_submitted" && (e.type !== "record.created" || !(p as { formViewId?: string }).formViewId || (t.formViewId && t.formViewId !== (p as { formViewId?: string }).formViewId))) continue;
     if (t.type === "record_created" && e.type !== "record.created") continue;
     if (t.type === "record_updated" && (e.type !== "record.updated" || (t.watchFieldIds?.length && !t.watchFieldIds.some((f) => p.changed?.includes(f))))) continue;

@@ -11,9 +11,8 @@ import { newId, slugify, validateAppConfig, type AppConfig, type Component, type
 import type { Ctx } from "../auth/context";
 import { invalid } from "../errors";
 import { saveAutomation, type Action, type Trigger } from "../platform/automations";
-import { createBaseFromSpec, type BaseSpec } from "../platform/spec";
-import { templateSpec } from "../platform/templates";
-import { createApp, publishApp } from "./apps";
+import type { BaseSpec } from "../platform/spec";
+import { SYSTEM_TEMPLATES } from "./system-templates";
 
 // ───────── Name-based spec ─────────
 type NCond = { field: string; op: string; value?: unknown };
@@ -224,6 +223,7 @@ const PORTAL_APP: AppSpec = {
 export const APP_TEMPLATES: Record<string, { name: string; description: string; category: string; icon: string; color: string; base: () => BaseSpec; app: AppSpec }> = {
   "agency-crm": { name: "Agency CRM", description: "Dashboard, pipeline, clients, projects, tasks, invoices and reports — with deal detail pages, actions and an automation.", category: "Apps", icon: "handshake", color: "blue", base: () => structuredClone(AGENCY_BASE), app: AGENCY_APP },
   "client-portal": { name: "Client Portal", description: "A published portal where each client sees only their own projects, deliverables and invoices and can send requests.", category: "Apps", icon: "users", color: "teal", base: () => structuredClone(PORTAL_BASE), app: PORTAL_APP },
+  ...SYSTEM_TEMPLATES,
 };
 
 /** Build base + automations + app from a template, publish v1. One code path for every template (and AI plans). */
