@@ -7,7 +7,7 @@ import { KPI_ICONS } from "@/components/apps/renderer";
 import { PAGE_ICON_NAMES } from "@/components/apps/shell";
 import type { ClientField } from "@/components/platform/types";
 
-export type Meta = { baseName: string; tables: { id: string; name: string; primaryFieldId: string | null }[]; fields: (FieldDefLite & { tableId: string })[]; views: { id: string; name: string; tableId: string }[]; automations: { id: string; name: string }[] };
+export type Meta = { baseName: string; tables: { id: string; name: string; primaryFieldId: string | null }[]; fields: (FieldDefLite & { tableId: string })[]; views: { id: string; name: string; tableId: string; type?: string }[]; automations: { id: string; name: string }[] };
 
 function Field({ label, children, htmlFor }: { label: string; children: React.ReactNode; htmlFor?: string }) { return <div className="bd-field"><label htmlFor={htmlFor}>{label}</label>{children}</div>; }
 const asClient = (fs: (FieldDefLite & { tableId: string })[]): ClientField[] => fs.map((f) => ({ ...f, editable: true, isPrimary: false }));
@@ -66,6 +66,8 @@ export function ComponentInspector({ comp, page, config, meta, onChange, tab }: 
       {(comp.type === "kpi" || comp.type === "chart" || comp.type === "progress") && <Field label="Number format" htmlFor={id("fm")}><select id={id("fm")} className="bd-input" value={p.format ?? "number"} onChange={(e) => set({ format: e.target.value as Component["props"]["format"] })}><option value="number">Number</option><option value="currency">Currency</option><option value="percent">Percent</option><option value="days">Days</option></select></Field>}
       {comp.type === "chart" && <Field label="Chart type" htmlFor={id("ct")}><select id={id("ct")} className="bd-input" value={p.chart ?? "bar"} onChange={(e) => set({ chart: e.target.value as "bar" })}><option value="bar">Bar</option><option value="line">Line</option><option value="donut">Donut</option></select></Field>}
       {comp.type === "form" && <>
+        <Field label="Form" htmlFor={id("fv")}><select id={id("fv")} className="bd-input" value={p.formViewId ?? ""} onChange={(e) => set({ formViewId: e.target.value || undefined })}><option value="">Simple form (fields below)</option>{meta.views.filter((v) => v.type === "form").map((v) => <option key={v.id} value={v.id}>Forms Studio: {v.name} ({meta.tables.find((t) => t.id === v.tableId)?.name})</option>)}</select></Field>
+        {p.formViewId && <p className="bd-note" style={{ fontSize: 12 }}>Uses the published form from Forms Studio — logic, related records, line items and validation included. Edit it from the table&apos;s form view.</p>}
         <Field label="Submit label" htmlFor={id("sl")}><input id={id("sl")} className="bd-input" value={p.submitLabel ?? ""} onChange={(e) => set({ submitLabel: e.target.value })} /></Field>
         <Field label="Success message" htmlFor={id("sm")}><input id={id("sm")} className="bd-input" value={p.successMessage ?? ""} onChange={(e) => set({ successMessage: e.target.value })} /></Field>
       </>}

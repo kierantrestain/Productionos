@@ -23,7 +23,7 @@ export default async function BuilderPage({ params }: { params: Promise<{ appId:
       baseName: st.access.base.name,
       tables: st.tables.map((t) => ({ id: t.id, name: t.name, primaryFieldId: t.primaryFieldId })),
       fields: st.fields.map((f) => ({ ...asLite(f), tableId: f.tableId })),
-      views: st.views.filter((v) => !v.ownerUserId).map((v) => ({ id: v.id, name: v.name, tableId: v.tableId })),
+      views: st.views.filter((v) => !v.ownerUserId).map((v) => ({ id: v.id, name: v.name, tableId: v.tableId, type: v.type })),
       automations: autos,
     }} />;
 }

@@ -43,6 +43,8 @@ export interface Component {
     data?: DataBinding;
     agg?: Agg; fieldId?: string; format?: Format;
     chart?: "bar" | "line" | "donut"; groupFieldId?: string; dateUnit?: "day" | "week" | "month";
+    /** Form component: render a Forms Studio form (shared engine) instead of the simple field list. */
+    formViewId?: string;
     fieldIds?: string[]; limit?: number; detailPageId?: string; allowCreate?: boolean; allowEdit?: boolean; allowMove?: boolean;
     titleFieldId?: string; subtitleFieldId?: string; dateFieldId?: string;
     showRelated?: boolean; showComments?: boolean;

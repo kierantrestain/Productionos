@@ -11,6 +11,8 @@ import { cellText } from "@/lib/platform/cell-text";
 import { appButtonAction, appCommentAction, appFormAction, appUpdateAction } from "@/app/apps-actions";
 import { BarChart, DonutChart, LineChart } from "./charts";
 import { confirmDialog, promptDialog } from "@/components/ui/dialogs";
+import { FormRenderer, type RenderForm } from "@/components/forms/form-renderer";
+import { inAppChoicesAction, submitInAppFormAction } from "@/app/form-designer-actions";
 
 export type RuntimeInfo = { slug: string; pageId: string; preview: boolean; recordId?: string; role: string; pages: { id: string; slug: string; kind: string; tableId?: string }[]; design?: boolean };
 export const KPI_ICONS: Record<string, React.ComponentType<{ size?: number }>> = { layers: Layers, gauge: Gauge, trend: TrendingUp, check: CircleCheck, calendar: CalendarClock, users: Users, money: PoundSterling, activity: Activity, file: FileText, clock: Clock };
@@ -385,6 +387,14 @@ function FormComp({ comp, data, rc }: { comp: Component; data?: ComponentData; r
   const p = comp.props;
   const [vals, setVals] = useState<Record<string, unknown>>({});
   const [msg, setMsg] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  if (data?.kind === "engineForm") return (
+    <Card title={p.title} subtitle={p.subtitle}>
+      <FormRenderer form={data.form as unknown as RenderForm} api={{
+        choices: async (q, lf, s, a) => { const r = await inAppChoicesAction(data.viewId, q, lf, s, a); return r.ok ? r.data : { error: r.error }; },
+        submit: async ({ answers, submissionKey }) => { if (rc.design) return "Forms don't submit in the builder. Use Preview."; const r = await submitInAppFormAction(data.viewId, { answers, submissionKey }); if (r.ok) router.refresh(); return r.ok ? null : r.error; },
+      }} />
+    </Card>
+  );
   if (data?.kind !== "form") return <Card title={p.title}><State d={data} /></Card>;
   const shown = data.fields.filter((f) => { const c = p.conditional?.[f.id]; if (!c) return true; const v = vals[c.fieldId]; return c.op === "isNotEmpty" ? v !== undefined && v !== "" && v !== null && v !== false : c.op === "isChecked" ? v === true : String(v ?? "") === String(c.value ?? ""); });
   const set = (id: string, v: unknown) => setVals((s) => ({ ...s, [id]: v }));

@@ -27,6 +27,7 @@ export type ComponentData =
   | { kind: "rows"; fields: FieldLite[]; rows: ViewRow[]; total: number; primaryFieldId: string | null; tableName: string }
   | { kind: "record"; fields: FieldLite[]; row: ViewRow | null; tableName: string; related: { fieldId: string; name: string; tableId: string; rows: { id: string; title: string }[] }[]; comments: { id: string; body: string; author: string | null; createdAt: string }[] }
   | { kind: "form"; fields: FieldLite[]; tableName: string }
+  | { kind: "engineForm"; viewId: string; form: Awaited<ReturnType<typeof import("../platform/forms").formPayload>> }
   | { kind: "filter"; fields: FieldLite[]; active: Record<string, string>; tableName: string };
 
 type Ctx2 = { ctx: Ctx; rt: Pick<Runtime, "app" | "config" | "role" | "scopeIds">; page: Page; recordId?: string;
@@ -152,6 +153,12 @@ export async function componentData(c: Ctx2, comp: Component): Promise<Component
         return { kind: "rows", fields: lite(q.fields, q.table.primaryFieldId), rows: q.rows.slice(0, limit), total: q.total, primaryFieldId: q.table.primaryFieldId, tableName: q.table.name };
       }
       case "form": {
+        if (p.formViewId) {
+          const F = await import("../platform/forms");
+          const def = await F.formByView(c.ctx, p.formViewId);
+          if (def.table.baseId !== c.rt.app.baseId) return { kind: "error", message: "This form belongs to another base." };
+          return { kind: "engineForm", viewId: p.formViewId, form: await F.formPayload(def, { session: c.ctx }) };
+        }
         if (!p.data?.tableId) return { kind: "none" };
         const table = await tableOfBase(c.rt.app.baseId, p.data.tableId);
         const r = await runView(c.ctx, viewRole(c.rt.role), table.id, {}, { recordIds: [] });

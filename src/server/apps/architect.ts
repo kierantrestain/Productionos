@@ -17,7 +17,7 @@
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { apps, architectRuns, baseAutomations, baseFields, baseTables, bases } from "@/db/schema";
+import { apps, architectRuns, baseAutomations, baseFields, baseTables, baseViews, bases } from "@/db/schema";
 import { FIELD_TYPES, type FieldType } from "@/lib/platform/fields";
 import { newId, type AppConfig, type Component, type Page } from "@/lib/apps/types";
 import type { Ctx } from "../auth/context";
@@ -107,6 +107,8 @@ export async function bindingProblems(baseId: string, config: AppConfig): Promis
   const fIds = new Map(fields.map((f) => [f.id, f]));
   const autos = await db.select({ id: baseAutomations.id }).from(baseAutomations).where(and(eq(baseAutomations.baseId, baseId), isNull(baseAutomations.archivedAt)));
   const aIds = new Set(autos.map((a) => a.id));
+  const formViews = tables.length ? await db.select({ id: baseViews.id }).from(baseViews).where(and(sql`${baseViews.tableId} = ANY(${`{${tables.map((t) => t.id).join(",")}}`}::uuid[])`, eq(baseViews.type, "form"), isNull(baseViews.archivedAt))) : [];
+  const fvIds = new Set(formViews.map((v) => v.id));
   const pageIds = new Set(config.pages.map((p) => p.id));
   const out: Problem[] = [];
   const field = (where: string, id: string | undefined, tableId?: string, comp?: { pageId: string; componentId: string }) => {
@@ -125,6 +127,7 @@ export async function bindingProblems(baseId: string, config: AppConfig): Promis
       if (t && !tIds.has(t)) { out.push({ severity: "error", where, message: "is bound to a missing table", repair: { op: "remove_component", ...ref } }); continue; }
       for (const k of ["fieldId", "groupFieldId", "titleFieldId", "subtitleFieldId", "dateFieldId", "imageFieldId"] as const) field(where, c.props[k], t, ref);
       for (const id of c.props.fieldIds ?? []) field(where, id, t, ref);
+      if (c.props.formViewId && !fvIds.has(c.props.formViewId)) out.push({ severity: "error", where, message: "uses a form that no longer exists in this base", repair: { op: "remove_component", ...ref } });
       if (c.props.detailPageId && !pageIds.has(c.props.detailPageId)) out.push({ severity: "warning", where, message: "opens a missing detail page" });
       const a = c.props.action;
       if (a?.kind === "navigate" && a.pageId && !pageIds.has(a.pageId)) out.push({ severity: "error", where, message: "navigates to a missing page", repair: { op: "remove_component", ...ref } });
