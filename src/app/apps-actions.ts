@@ -103,3 +103,28 @@ export async function planSystemAction(description: string, previous?: import("@
 export async function applyPlanAction(plan: import("@/server/apps/ai-plan").Plan) {
   return toResult(async () => { const { applyPlan } = await import("@/server/apps/ai-plan"); const r = await applyPlan(await requireContext(), plan); done(); return r; });
 }
+
+// ───────── AI System Architect ─────────
+export async function architectProposeAction(appId: string, request: string) {
+  return toResult(async () => { const { proposePatch } = await import("@/server/apps/architect"); return proposePatch(await requireContext(), appId, request); });
+}
+export async function architectApplyAction(appId: string, ops: import("@/server/apps/architect").PatchOp[], request?: string) {
+  return toResult(async () => { const { applyPatch } = await import("@/server/apps/architect"); const r = await applyPatch(await requireContext(), appId, ops, { request, source: "ai" }); revalidatePath("/", "layout"); return r; });
+}
+export async function architectInspectAction(appId: string) {
+  return toResult(async () => { const { inspectSystem } = await import("@/server/apps/architect"); return inspectSystem(await requireContext(), appId); });
+}
+export async function architectRepairAction(appId: string) {
+  return toResult(async () => {
+    const ctx = await requireContext(); const A = await import("@/server/apps/architect");
+    const r = await A.inspectSystem(ctx, appId);
+    if (!r.repairs.length) return { runId: null, acceptance: [] as { name: string; ok: boolean; detail?: string }[] };
+    return A.applyPatch(ctx, appId, r.repairs, { request: "Repair broken bindings", source: "user" });
+  });
+}
+export async function architectRunsAction(appId: string) {
+  return toResult(async () => { const { listRuns } = await import("@/server/apps/architect"); return listRuns(await requireContext(), appId); });
+}
+export async function architectRollbackAction(runId: string) {
+  return toResult(async () => { const { rollbackRun } = await import("@/server/apps/architect"); const r = await rollbackRun(await requireContext(), runId); revalidatePath("/", "layout"); return r; });
+}

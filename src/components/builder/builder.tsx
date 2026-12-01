@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog } from "@/components/ui/modal";
-import { Monitor, Tablet, Smartphone, Play, Upload, History, Grid2x2, Trash2, Copy, ArrowLeft, ArrowRight, Plus, Gauge, BarChart3, Table2, Kanban, Activity, Heading, Text, Minus, FormInput, MousePointerClick, FileText, Search, CalendarDays, LayoutGrid, Target, ListFilter, ChevronUp, ChevronDown, Settings } from "lucide-react";
+import { Monitor, Tablet, Smartphone, Play, Upload, History, Grid2x2, Trash2, Copy, ArrowLeft, ArrowRight, Plus, Gauge, BarChart3, Table2, Kanban, Activity, Heading, Text, Minus, FormInput, MousePointerClick, FileText, Search, CalendarDays, LayoutGrid, Target, ListFilter, ChevronUp, ChevronDown, Settings, Sparkles } from "lucide-react";
 import { defaultProps, newId, PALETTE, slugify, type AppConfig, type Component, type ComponentType, type Page } from "@/lib/apps/types";
 import type { ComponentData } from "@/server/apps/data";
 import { listVersionsAction, previewDataAction, publishAppAction, rollbackAppAction, sampleRecordsAction, saveDraftAction, updateAppMetaAction } from "@/app/apps-actions";
@@ -12,6 +12,7 @@ import { PAGE_ICONS } from "@/components/apps/shell";
 import { ComponentInspector, PageInspector, type Meta } from "./inspector";
 import { confirmDialog } from "@/components/ui/dialogs";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { ArchitectPanel } from "./architect-panel";
 
 const TILE_ICONS: Record<string, React.ComponentType<{ size?: number }>> = { gauge: Gauge, chart: BarChart3, table: Table2, kanban: Kanban, activity: Activity, heading: Heading, text: Text, divider: Minus, form: FormInput, button: MousePointerClick, record: FileText, calendar: CalendarDays, gallery: LayoutGrid, progress: Target, filter: ListFilter };
 type AppInfo = { id: string; name: string; slug: string; audience: string; baseId: string; published: boolean; revision: number };
@@ -31,7 +32,7 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
   const [sample, setSample] = useState<Record<string, string>>({});
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const [dialog, setDialog] = useState<null | "publish" | "versions">(null);
+  const [dialog, setDialog] = useState<null | "publish" | "versions" | "architect">(null);
   const [toast, setToast] = useState("");
   const first = useRef(true);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -149,6 +150,7 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
           {([["desktop", Monitor], ["tablet", Tablet], ["mobile", Smartphone]] as const).map(([d, I]) => <button key={d} type="button" className={device === d ? "on" : ""} aria-pressed={device === d} aria-label={d} onClick={() => setDevice(d)} style={{ border: 0, background: device === d ? "var(--color-accent)" : "transparent", color: device === d ? "#fff" : "inherit", borderRadius: 8, padding: "5px 10px", cursor: "pointer" }}><I size={16} /></button>)}
         </div>
         <a href={`/a/${app.slug}/${page?.kind === "detail" && rc.recordId ? `${page.slug}/${rc.recordId}` : page?.slug ?? ""}?preview=1`} target="_blank" rel="noopener" className="ap-outline-btn" style={{ borderColor: "var(--color-border)", color: "inherit" }}><Play size={14} />Preview</a>
+        <Button label="AI changes" icon={<Sparkles size={15} />} onClick={() => setDialog("architect")} />
         <Button label="Versions" icon={<History size={15} />} onClick={() => setDialog("versions")} />
         <Button label="Publish" variant="primary" icon={<Upload size={15} />} onClick={() => setDialog("publish")} isDisabled={save === "saving" || save === "dirty" || save === "conflict"} />
       </div>
@@ -243,6 +245,7 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
       </div>
       {dialog === "publish" && <PublishDialog appId={app.id} onClose={() => setDialog(null)} onDone={(v) => { setDialog(null); notify(`Published v${v}. App mode now shows this version.`); }} />}
       {dialog === "versions" && <VersionsDialog appId={app.id} onClose={() => setDialog(null)} />}
+      {dialog === "architect" && <ArchitectPanel appId={app.id} onClose={() => setDialog(null)} onChanged={() => location.reload()} />}
       {toast && <div role="status" style={{ position: "fixed", bottom: 20, left: "50%", transform: "translateX(-50%)", background: "var(--color-text-primary)", color: "var(--color-background-surface)", padding: "10px 16px", borderRadius: 8, zIndex: 100, fontSize: 13 }}>{toast}</div>}
     </div>
   );

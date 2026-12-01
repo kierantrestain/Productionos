@@ -24,7 +24,7 @@ export async function listApps(ctx: Ctx) {
   return out;
 }
 
-async function appForEdit(ctx: Ctx, appId: string) {
+export async function appForEdit(ctx: Ctx, appId: string) {
   const [a] = await db.select().from(apps).where(and(eq(apps.id, appId), eq(apps.orgId, ctx.orgId), isNull(apps.archivedAt))).limit(1);
   if (!a) throw notFound("App not found.");
   const access = await baseAccess(ctx, a.baseId);

@@ -86,6 +86,20 @@ const TOOLS: ToolDef[] = [
       const row = await fileApproval({ orgId: ctx.orgId, baseId: String(a.baseId), source: "mcp", requestedBy: ctx.userId, kind: "create_field", payload: { tableId: a.tableId, name: a.name, type: a.type, choices: a.choices ?? [] }, summary: `${ctx.name}: add field “${String(a.name)}” (${String(a.type)}) — ${String(a.reason)}` });
       return { approvalId: row.id, status: "pending_approval" };
     } },
+  { name: "list_apps", title: "List apps", scope: "workspace:read", readOnly: true, input: z.object({}),
+    description: "Apps (internal tools and client portals) you can open, with their base and publish state.",
+    run: async (ctx) => { const { listApps } = await import("../apps/apps"); return (await listApps(ctx)).map((a) => ({ id: a.id, name: a.name, baseId: a.baseId, audience: a.audience, published: !!a.publishedVersionId })); } },
+  { name: "propose_app_change", title: "Propose a change to an app", scope: "apps:propose", readOnly: false,
+    input: z.object({ appId: id, summary: z.string().min(3).max(500), ops: z.array(z.record(z.string(), z.unknown())).min(1).max(50) }),
+    description: "Propose typed changes to an app and its base (ops: add_table, add_field, rename_field, set_field_rules, add_page, add_component, add_automation). They're validated now and applied only when a creator approves in Bang On OS. Nothing is deleted; app changes go to the draft.",
+    run: async (ctx, a) => {
+      const { validateProposal } = await import("../apps/architect");
+      const v = await validateProposal(ctx, String(a.appId), a.ops);
+      if (!v.ok) return { status: "invalid", problems: v.problems };
+      const { fileApproval } = await import("../platform/approvals");
+      const row = await fileApproval({ orgId: ctx.orgId, baseId: v.baseId!, source: "mcp", requestedBy: ctx.userId, kind: "app_patch", payload: { appId: a.appId, ops: v.ops }, summary: `${ctx.name}: change “${v.appName}” — ${String(a.summary)}` });
+      return { status: "pending_approval", approvalId: row.id, steps: v.ops!.length };
+    } },
   { name: "list_automations", title: "List automations", scope: "workspace:read", readOnly: true, input: z.object({ baseId: id }),
     description: "Automations in a base: name, trigger type, whether enabled, run and failure counts.",
     run: async (ctx, a) => { const { listAutomations } = await import("../platform/automations"); return (await listAutomations(ctx, String(a.baseId))).map((x) => ({ id: x.id, name: x.name, enabled: x.isEnabled, trigger: (x.trigger as { type?: string }).type, version: x.version, runs: x.runCount, failures: x.failCount, lastRunAt: x.lastRunAt })); } },

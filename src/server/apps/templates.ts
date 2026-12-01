@@ -4,7 +4,7 @@
  * and Client Portal are configurations, not separate hard-coded applications.
  * All template data is fictional demo data and is labelled as such.
  */
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { baseFields, baseTables } from "@/db/schema";
 import { newId, slugify, validateAppConfig, type AppConfig, type Component, type Page, type Role } from "@/lib/apps/types";
@@ -76,10 +76,10 @@ export async function resolveAppSpec(baseId: string, spec: AppSpec, automationId
   return validateAppConfig({ pages, homePageId: spec.home ? pageIds[spec.home] : pages[0]?.id, portal: spec.portal ? { tableId: T(spec.portal.table).id, emailFieldId: F(spec.portal.table, spec.portal.email).id } : undefined });
 }
 
-async function createAutomations(ctx: Ctx, baseId: string, list: NAutomation[] = []) {
+export async function createAutomationsForApp(ctx: Ctx, baseId: string, list: NAutomation[] = [], onCreated?: (id: string) => Promise<unknown>) {
   const ids: Record<string, string> = {};
-  const tables = await db.select().from(baseTables).where(eq(baseTables.baseId, baseId));
-  const fields = await db.select().from(baseFields).where(isNull(baseFields.archivedAt));
+  const tables = await db.select().from(baseTables).where(and(eq(baseTables.baseId, baseId), eq(baseTables.orgId, ctx.orgId)));
+  const fields = tables.length ? await db.select().from(baseFields).where(and(inArray(baseFields.tableId, tables.map((x) => x.id)), isNull(baseFields.archivedAt))) : [];
   const T = (n: string) => tables.find((t) => t.name === n)!.id;
   const F = (t: string, n: string) => fields.find((f) => f.tableId === T(t) && f.name === n)!;
   for (const a of list) {
@@ -90,6 +90,7 @@ async function createAutomations(ctx: Ctx, baseId: string, list: NAutomation[] =
       : { type: "update_record", values: Object.fromEntries(Object.entries(x.values ?? {}).map(([k, v]) => [F(a.trigger.table, k).id, v])) });
     const row = await saveAutomation(ctx, baseId, { name: a.name, trigger, actions, isEnabled: !!a.enabled });
     ids[a.key] = row.id;
+    await onCreated?.(row.id);
   }
   return ids;
 }
@@ -226,13 +227,10 @@ export const APP_TEMPLATES: Record<string, { name: string; description: string; 
 };
 
 /** Build base + automations + app from a template, publish v1. One code path for every template (and AI plans). */
-export async function createSystem(ctx: Ctx, base: BaseSpec, app: AppSpec, opts: { templateKey?: string; publish?: boolean } = {}) {
-  const b = await createBaseFromSpec(ctx, base);
-  const autoIds = await createAutomations(ctx, b.baseId, app.automations);
-  const config = await resolveAppSpec(b.baseId, app, autoIds);
-  const row = await createApp(ctx, { baseId: b.baseId, name: app.name, audience: app.audience ?? "workspace", config, description: app.description, templateKey: opts.templateKey, icon: base.icon, color: base.color });
-  if (opts.publish !== false) await publishApp(ctx, row.id, "Initial version");
-  return { baseId: b.baseId, appId: row.id, slug: row.slug };
+/** Build base + automations + app from a spec and publish v1, as one recoverable architect run (no orphans on failure). */
+export async function createSystem(ctx: Ctx, base: BaseSpec, app: AppSpec, opts: { templateKey?: string; publish?: boolean; request?: string } = {}) {
+  const { createSystemRun } = await import("./architect");
+  return createSystemRun(ctx, base, app, opts);
 }
 export async function createAppFromTemplate(ctx: Ctx, key: string) {
   const t = APP_TEMPLATES[key]; if (!t) throw invalid("Unknown app template.");

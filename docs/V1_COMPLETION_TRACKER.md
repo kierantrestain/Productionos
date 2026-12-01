@@ -82,5 +82,19 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | `searchTitles` (link picker) now checks base access | Done (security fix) | query.ts |
 | Cross-base relationships and governed shared datasets | Todo | — |
 
-## Phases 5b–9
+## Phase 5b — AI System Architect
+| Item | Status | Evidence |
+|---|---|---|
+| Plan from natural language with review/revise/approve (pre-existing planner, now provider-neutral) | Done | apps.test.ts planner |
+| Recoverable creation: journalled runs, compensation on failure, crash recovery from the job runner (no orphaned bases/apps) | Done | architect.test.ts (2) |
+| Deep validation of every binding (tables, fields, pages, automations, portal scope) | Done | `bindingProblems`; architect.test.ts |
+| Inspect existing systems + deterministic repair patches | Done | architect.test.ts inspection |
+| Incremental typed patches: validate → preview impact → apply (schema + draft, automations OFF) → undo on failure → rollback | Done | architect.test.ts (3) |
+| AI proposes patches for existing systems (asks questions, one repair round) | Done (mock-only AI) | architect.test.ts |
+| Acceptance scenarios executed after create/patch (components load, bindings resolve, automations validate on samples) | Done | `runAcceptance`; tests assert all pass |
+| External AI (MCP) proposes app changes → creator approval → applied | Done | architect.test.ts MCP |
+| Builder UI: AI changes panel (describe/review/apply/acceptance), inspect & repair, history with rollback | Done | builder → "AI changes" |
+| Requirements from documents/spreadsheets as planner input | Partial | CSV/Excel import builds tables; planner takes text only |
+
+## Phases 5c–9
 Tracked below as they start.

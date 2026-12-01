@@ -726,3 +726,27 @@ export const recordShares = pgTable("record_shares", {
   sharedBy: uuid("shared_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("record_shares_one").on(t.recordId, t.userId), index("record_shares_user").on(t.userId)]);
+
+/**
+ * AI System Architect runs: persistent checkpoints for system creation and incremental patches.
+ * Every resource a run creates or changes is recorded, so a failed or crashed run is compensated
+ * (no orphaned bases or half-configured apps) and a successful run can be rolled back.
+ */
+export const architectRuns = pgTable("architect_runs", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull(),
+  kind: text("kind").notNull(), // create_system | patch
+  status: text("status").notNull().default("running"), // running | succeeded | failed | rolled_back
+  appId: uuid("app_id"),
+  baseId: uuid("base_id"),
+  request: text("request"),
+  plan: jsonb("plan").$type<Record<string, unknown>>().notNull().default({}),
+  /** Undo journal, appended as each step completes. */
+  journal: jsonb("journal").$type<{ op: string; ref: Record<string, unknown> }[]>().notNull().default([]),
+  acceptance: jsonb("acceptance").$type<{ name: string; ok: boolean; detail?: string }[] | null>(),
+  error: text("error"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  heartbeatAt: ts("heartbeat_at").notNull().defaultNow(),
+  finishedAt: ts("finished_at"),
+}, (t) => [index("architect_runs_org").on(t.orgId, t.createdAt), index("architect_runs_status").on(t.status, t.heartbeatAt)]);
