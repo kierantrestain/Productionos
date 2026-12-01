@@ -155,6 +155,13 @@
       "when": 1795400500000,
       "tag": "0021_architect_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795400600000,
+      "tag": "0022_app_packages",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,7 @@
  */
 import { and, desc, eq, isNull, max } from "drizzle-orm";
 import { db } from "@/db";
-import { apps, appVersions, baseFields, baseTables } from "@/db/schema";
+import { apps, appVersions, baseFields, baseTables, organisations } from "@/db/schema";
 import { slugify, validateAppConfig, type AppConfig, type Component, type Page, type Role } from "@/lib/apps/types";
 import type { Ctx } from "../auth/context";
 import { audit } from "../audit";
@@ -85,6 +85,74 @@ export async function saveDraft(ctx: Ctx, appId: string, config: AppConfig, expe
   return { revision: row.rev };
 }
 
+/** Organisation policy: when on, only owners publish directly; creators' publishes become approval requests. */
+export async function publishNeedsApproval(ctx: Ctx) {
+  const [o] = await db.select({ s: organisations.settings }).from(organisations).where(eq(organisations.id, ctx.orgId)).limit(1);
+  return !!(o?.s as { apps?: { requirePublishApproval?: boolean } } | undefined)?.apps?.requirePublishApproval && ctx.platformRole !== "owner";
+}
+
+/** Publish the draft — or, under the approval policy, file a request with the diff for an owner. */
+export async function requestPublish(ctx: Ctx, appId: string, note?: string) {
+  if (!(await publishNeedsApproval(ctx))) return { published: await publishApp(ctx, appId, note), pending: null };
+  const { app } = await appForEdit(ctx, appId);
+  const staged = await stageApp(ctx, appId, note ?? "Requested for publishing");
+  const diff = await diffApp(ctx, appId, "production", "staging");
+  const { fileApproval } = await import("../platform/approvals");
+  const row = await fileApproval({ orgId: ctx.orgId, baseId: app.baseId, source: "automation", requestedBy: ctx.userId, kind: "app_publish", payload: { appId, versionId: staged.id, note: note ?? null },
+    summary: `${ctx.name} wants to publish “${app.name}” v${staged.version}: ${diff.summary}` });
+  return { published: null, pending: { approvalId: row.id, version: staged.version } };
+}
+
+/** Freeze the draft as a staging release candidate (viewable by builders at ?env=staging). */
+export async function stageApp(ctx: Ctx, appId: string, note?: string) {
+  const { app } = await appForEdit(ctx, appId);
+  const c = validateAppConfig(structuredClone(app.draft as unknown as AppConfig));
+  await assertBindings(app.baseId, c);
+  const { bindingProblems } = await import("./architect");
+  const broken = (await bindingProblems(app.baseId, c)).filter((p) => p.severity === "error");
+  if (broken.length) throw invalid(`Fix broken bindings first: ${broken.slice(0, 2).map((p) => `${p.where} ${p.message}`).join("; ")}`);
+  return db.transaction(async (tx) => {
+    const [{ v }] = await tx.select({ v: max(appVersions.version) }).from(appVersions).where(eq(appVersions.appId, app.id));
+    const [ver] = await tx.insert(appVersions).values({ orgId: ctx.orgId, appId: app.id, version: (v ?? 0) + 1, config: c as unknown as Record<string, unknown>, note: note?.slice(0, 200) ?? null, publishedBy: ctx.userId, channel: "staging" }).returning();
+    await tx.update(apps).set({ stagingVersionId: ver.id, updatedAt: new Date() }).where(eq(apps.id, app.id));
+    await audit(tx, ctx, "stage_app", "apps", app.id, { meta: { version: ver.version } });
+    return ver;
+  });
+}
+
+/** Promote a staged version to production (used directly by owners and by approved publish requests). */
+export async function promoteVersion(ctx: Ctx, appId: string, versionId: string) {
+  const { app } = await appForEdit(ctx, appId);
+  const [ver] = await db.select().from(appVersions).where(and(eq(appVersions.id, versionId), eq(appVersions.appId, app.id))).limit(1);
+  if (!ver) throw notFound("Version not found.");
+  await assertBindings(app.baseId, ver.config as unknown as AppConfig);
+  await db.update(appVersions).set({ channel: "production" }).where(eq(appVersions.id, ver.id));
+  await db.update(apps).set({ publishedVersionId: ver.id, updatedAt: new Date() }).where(eq(apps.id, app.id));
+  await audit(db, ctx, "publish_app", "apps", app.id, { meta: { version: ver.version, promotedFromStaging: true } });
+  return ver;
+}
+
+type Cfg = AppConfig;
+/** Human-readable differences between two configs (production / staging / draft). */
+export async function diffApp(ctx: Ctx, appId: string, from: "production" | "staging", to: "staging" | "draft") {
+  const { app } = await appForEdit(ctx, appId);
+  const load = async (id: string | null) => (id ? ((await db.select().from(appVersions).where(eq(appVersions.id, id)).limit(1))[0]?.config as unknown as Cfg) : null);
+  const a = from === "production" ? await load(app.publishedVersionId) : await load(app.stagingVersionId);
+  const b = to === "draft" ? (app.draft as unknown as Cfg) : await load(app.stagingVersionId);
+  const pagesA = new Map((a?.pages ?? []).map((p) => [p.id, p])); const pagesB = new Map((b?.pages ?? []).map((p) => [p.id, p]));
+  const added = [...pagesB.values()].filter((p) => !pagesA.has(p.id)).map((p) => p.title);
+  const removed = [...pagesA.values()].filter((p) => !pagesB.has(p.id)).map((p) => p.title);
+  const changed: { page: string; added: number; removed: number; modified: number }[] = [];
+  for (const [id, pb] of pagesB) {
+    const pa = pagesA.get(id); if (!pa) continue;
+    const ca = new Map(pa.components.map((c) => [c.id, JSON.stringify(c)])); const cb = new Map(pb.components.map((c) => [c.id, JSON.stringify(c)]));
+    const add = [...cb.keys()].filter((k) => !ca.has(k)).length, rem = [...ca.keys()].filter((k) => !cb.has(k)).length, mod = [...cb.keys()].filter((k) => ca.has(k) && ca.get(k) !== cb.get(k)).length;
+    if (add || rem || mod || pa.title !== pb.title) changed.push({ page: pb.title, added: add, removed: rem, modified: mod });
+  }
+  const summary = !a ? "first release" : [added.length && `${added.length} page(s) added`, removed.length && `${removed.length} removed`, changed.length && `${changed.length} changed`].filter(Boolean).join(", ") || "no changes";
+  return { from, to, pagesAdded: added, pagesRemoved: removed, pagesChanged: changed, summary };
+}
+
 export async function publishApp(ctx: Ctx, appId: string, note?: string) {
   const { app } = await appForEdit(ctx, appId);
   const c = validateAppConfig(structuredClone(app.draft as unknown as AppConfig));
@@ -101,7 +169,7 @@ export async function publishApp(ctx: Ctx, appId: string, note?: string) {
 
 export async function listVersions(ctx: Ctx, appId: string) {
   await appForEdit(ctx, appId);
-  return db.select({ id: appVersions.id, version: appVersions.version, note: appVersions.note, publishedAt: appVersions.publishedAt }).from(appVersions).where(eq(appVersions.appId, appId)).orderBy(desc(appVersions.version));
+  return db.select({ id: appVersions.id, version: appVersions.version, note: appVersions.note, publishedAt: appVersions.publishedAt, channel: appVersions.channel }).from(appVersions).where(eq(appVersions.appId, appId)).orderBy(desc(appVersions.version));
 }
 
 /** Roll back = republish an earlier version as a new version, and reset the draft to it. History is never rewritten. */
@@ -122,7 +190,7 @@ export async function archiveApp(ctx: Ctx, appId: string) {
 // ───────── Runtime resolution ─────────
 export interface Runtime { app: AppRow; config: AppConfig; role: Role; mode: "published" | "preview"; versionLabel: string; scopeIds: string[] | null; canBuild: boolean }
 
-export async function resolveRuntime(ctx: Ctx, slug: string, preview = false): Promise<Runtime> {
+export async function resolveRuntime(ctx: Ctx, slug: string, preview: boolean | "staging" = false): Promise<Runtime> {
   const [app] = await db.select().from(apps).where(and(eq(apps.orgId, ctx.orgId), eq(apps.slug, slug), isNull(apps.archivedAt))).limit(1);
   if (!app) throw notFound("App not found.");
   let role: Role; let canBuild = false;
@@ -135,7 +203,12 @@ export async function resolveRuntime(ctx: Ctx, slug: string, preview = false): P
     role = access.role as Role; canBuild = atLeast(role, "creator");
   }
   let config: AppConfig; let versionLabel: string; let mode: Runtime["mode"] = "published";
-  if (preview) {
+  if (preview === "staging") {
+    if (!canBuild) throw forbidden("Only creators can open staging.");
+    if (!app.stagingVersionId) throw notFound("Nothing is staged for this app yet.");
+    const [v] = await db.select().from(appVersions).where(eq(appVersions.id, app.stagingVersionId)).limit(1);
+    config = v.config as unknown as AppConfig; versionLabel = `Staging v${v.version}`; mode = "preview";
+  } else if (preview) {
     if (!canBuild) throw forbidden("Only creators can preview drafts.");
     config = app.draft as unknown as AppConfig; versionLabel = "Draft preview"; mode = "preview";
   } else {

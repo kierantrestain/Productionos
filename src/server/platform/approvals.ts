@@ -13,7 +13,7 @@ import { forbidden, invalid, notFound } from "../errors";
 import { atLeast, baseAccess } from "./access";
 import { addComment, createRecords, deleteRecords, updateRecord } from "./records";
 
-export type ApprovalKind = "create_record" | "update_record" | "add_comment" | "webhook" | "app_action" | "create_field" | "create_table" | "delete_records" | "app_patch";
+export type ApprovalKind = "create_record" | "update_record" | "add_comment" | "webhook" | "app_action" | "create_field" | "create_table" | "delete_records" | "app_patch" | "app_publish";
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 let fetcher: Fetcher = safeFetcher;
 /** Test seam (mock-only). */
@@ -39,7 +39,9 @@ export async function decideApproval(ctx: Ctx, id: string, approve: boolean) {
   if (ctx.via && ctx.via !== "session") throw forbidden("Approvals must be decided by a signed-in person.");
   const { role } = await baseAccess(ctx, a.baseId);
   // App actions run with the requester's own connected account, so only they can approve them.
-  const mayDecide = a.kind === "app_action" ? a.requestedBy === ctx.userId : a.kind === "webhook" || a.kind === "create_field" || a.kind === "create_table" || a.kind === "app_patch" ? atLeast(role, "creator") : atLeast(role, "creator") || (a.requestedBy === ctx.userId && atLeast(role, "editor"));
+  if (a.kind === "app_publish" && ctx.platformRole !== "owner") throw forbidden("Only workspace owners approve publishing under this organisation's policy.");
+  if (a.kind === "app_publish" && a.requestedBy === ctx.userId) throw forbidden("You can't approve your own publish request.");
+  const mayDecide = a.kind === "app_publish" ? true : a.kind === "app_action" ? a.requestedBy === ctx.userId : a.kind === "webhook" || a.kind === "create_field" || a.kind === "create_table" || a.kind === "app_patch" ? atLeast(role, "creator") : atLeast(role, "creator") || (a.requestedBy === ctx.userId && atLeast(role, "editor"));
   if (!mayDecide) throw forbidden(a.kind === "app_action" ? "Only the person whose connected account it uses can approve this." : a.kind === "webhook" ? "Only creators can approve outbound requests." : "You can't approve this request.");
   // Claim atomically so two people can't both execute it.
   const [claimed] = await db.update(baseApprovals).set({ status: approve ? "approved" : "rejected", decidedBy: ctx.userId, decidedAt: new Date() }).where(and(eq(baseApprovals.id, id), eq(baseApprovals.status, "pending"))).returning();
@@ -51,6 +53,7 @@ export async function decideApproval(ctx: Ctx, id: string, approve: boolean) {
     let result: Record<string, unknown> = {};
     if (a.kind === "create_record") { const [rid] = await createRecords(ctx, String(p.tableId), [p.values as Record<string, unknown>]); result = { recordId: rid }; }
     else if (a.kind === "update_record") { await updateRecord(ctx, String(p.recordId), p.values as Record<string, unknown>); result = { recordId: p.recordId }; }
+    else if (a.kind === "app_publish") { const { promoteVersion } = await import("../apps/apps"); const v = await promoteVersion(ctx, String(p.appId), String(p.versionId)); result = { version: v.version }; }
     else if (a.kind === "app_patch") { const { applyPatch } = await import("../apps/architect"); const r = await applyPatch(ctx, String(p.appId), p.ops as never, { request: a.summary, source: "ai" }); result = { runId: r.runId, acceptanceOk: r.acceptance.every((x) => x.ok) }; }
     else if (a.kind === "delete_records") { const ids = (p.recordIds as string[]).slice(0, 200); await deleteRecords(ctx, ids); result = { deleted: ids.length }; }
     else if (a.kind === "add_comment") { const c = await addComment(ctx, String(p.recordId), String(p.body)); result = { commentId: c.id }; }

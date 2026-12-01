@@ -597,6 +597,8 @@ export const apps = pgTable("apps", {
   draft: jsonb("draft").$type<Record<string, unknown>>().notNull(),
   draftRevision: integer("draft_revision").notNull().default(1),
   publishedVersionId: uuid("published_version_id"),
+  /** Release candidate shown at /a/<slug>?env=staging to builders before production publish. */
+  stagingVersionId: uuid("staging_version_id"),
   templateKey: text("template_key"),
 }, (t) => [uniqueIndex("apps_org_slug").on(t.orgId, t.slug)]);
 
@@ -609,6 +611,8 @@ export const appVersions = pgTable("app_versions", {
   note: text("note"),
   publishedBy: uuid("published_by"),
   publishedAt: ts("published_at").notNull().defaultNow(),
+  /** "staging" (release candidate) or "production". */
+  channel: text("channel").notNull().default("production"),
 }, (t) => [uniqueIndex("app_versions_app_version").on(t.appId, t.version)]);
 
 /** Source → target identity map for resumable, idempotent migrations (e.g. Airtable export packs). */
@@ -750,3 +754,17 @@ export const architectRuns = pgTable("architect_runs", {
   heartbeatAt: ts("heartbeat_at").notNull().defaultNow(),
   finishedAt: ts("finished_at"),
 }, (t) => [index("architect_runs_org").on(t.orgId, t.createdAt), index("architect_runs_status").on(t.status, t.heartbeatAt)]);
+
+/** Organisation-owned, versioned templates saved from customer-built systems (structure only, never records or credentials). */
+export const orgTemplates = pgTable("org_templates", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  version: integer("version").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  package: jsonb("package").$type<Record<string, unknown>>().notNull(),
+  createdBy: uuid("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  archivedAt: ts("archived_at"),
+}, (t) => [uniqueIndex("org_templates_key_version").on(t.orgId, t.key, t.version)]);

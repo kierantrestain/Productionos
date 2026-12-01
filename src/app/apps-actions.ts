@@ -128,3 +128,29 @@ export async function architectRunsAction(appId: string) {
 export async function architectRollbackAction(runId: string) {
   return toResult(async () => { const { rollbackRun } = await import("@/server/apps/architect"); const r = await rollbackRun(await requireContext(), runId); revalidatePath("/", "layout"); return r; });
 }
+
+// ───────── Release channels, packages, templates ─────────
+export async function requestPublishAction(appId: string, note?: string) {
+  return toResult(async () => { const { requestPublish } = await import("@/server/apps/apps"); const r = await requestPublish(await requireContext(), appId, note); revalidatePath("/", "layout"); return { version: r.published?.version ?? null, pending: r.pending }; });
+}
+export async function stageAppAction(appId: string, note?: string) {
+  return toResult(async () => { const { stageApp } = await import("@/server/apps/apps"); const v = await stageApp(await requireContext(), appId, note); return { version: v.version }; });
+}
+export async function diffAppAction(appId: string, from: "production" | "staging", to: "staging" | "draft") {
+  return toResult(async () => { const { diffApp } = await import("@/server/apps/apps"); return diffApp(await requireContext(), appId, from, to); });
+}
+export async function exportPackageAction(appId: string, sampleRecords = 0) {
+  return toResult(async () => { const { exportPackage } = await import("@/server/apps/packages"); return exportPackage(await requireContext(), appId, { sampleRecords }); });
+}
+export async function importPackageAction(pkg: unknown, name?: string) {
+  return toResult(async () => { const { importPackage } = await import("@/server/apps/packages"); const r = await importPackage(await requireContext(), pkg, { name }); revalidatePath("/", "layout"); return r; });
+}
+export async function cloneAppAction(appId: string) {
+  return toResult(async () => { const { cloneApp } = await import("@/server/apps/packages"); const r = await cloneApp(await requireContext(), appId); revalidatePath("/", "layout"); return r; });
+}
+export async function saveAsTemplateAction(appId: string, name: string, description?: string) {
+  return toResult(async () => { const { saveAsTemplate } = await import("@/server/apps/packages"); return saveAsTemplate(await requireContext(), appId, { name, description }); });
+}
+export async function installOrgTemplateAction(templateId: string) {
+  return toResult(async () => { const { installOrgTemplate } = await import("@/server/apps/packages"); const r = await installOrgTemplate(await requireContext(), templateId); revalidatePath("/", "layout"); return r; });
+}

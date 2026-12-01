@@ -6,13 +6,14 @@ import { Dialog } from "@/components/ui/modal";
 import { Monitor, Tablet, Smartphone, Play, Upload, History, Grid2x2, Trash2, Copy, ArrowLeft, ArrowRight, Plus, Gauge, BarChart3, Table2, Kanban, Activity, Heading, Text, Minus, FormInput, MousePointerClick, FileText, Search, CalendarDays, LayoutGrid, Target, ListFilter, ChevronUp, ChevronDown, Settings, Sparkles } from "lucide-react";
 import { defaultProps, newId, PALETTE, slugify, type AppConfig, type Component, type ComponentType, type Page } from "@/lib/apps/types";
 import type { ComponentData } from "@/server/apps/data";
-import { listVersionsAction, previewDataAction, publishAppAction, rollbackAppAction, sampleRecordsAction, saveDraftAction, updateAppMetaAction } from "@/app/apps-actions";
+import { cloneAppAction, diffAppAction, exportPackageAction, listVersionsAction, previewDataAction, requestPublishAction, rollbackAppAction, sampleRecordsAction, saveAsTemplateAction, saveDraftAction, stageAppAction, updateAppMetaAction } from "@/app/apps-actions";
 import { PageGrid } from "@/components/apps/renderer";
 import { PAGE_ICONS } from "@/components/apps/shell";
 import { ComponentInspector, PageInspector, type Meta } from "./inspector";
-import { confirmDialog } from "@/components/ui/dialogs";
+import { alertDialog, confirmDialog, promptDialog } from "@/components/ui/dialogs";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { ArchitectPanel } from "./architect-panel";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 
 const TILE_ICONS: Record<string, React.ComponentType<{ size?: number }>> = { gauge: Gauge, chart: BarChart3, table: Table2, kanban: Kanban, activity: Activity, heading: Heading, text: Text, divider: Minus, form: FormInput, button: MousePointerClick, record: FileText, calendar: CalendarDays, gallery: LayoutGrid, progress: Target, filter: ListFilter };
 type AppInfo = { id: string; name: string; slug: string; audience: string; baseId: string; published: boolean; revision: number };
@@ -151,6 +152,11 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
         </div>
         <a href={`/a/${app.slug}/${page?.kind === "detail" && rc.recordId ? `${page.slug}/${rc.recordId}` : page?.slug ?? ""}?preview=1`} target="_blank" rel="noopener" className="ap-outline-btn" style={{ borderColor: "var(--color-border)", color: "inherit" }}><Play size={14} />Preview</a>
         <Button label="AI changes" icon={<Sparkles size={15} />} onClick={() => setDialog("architect")} />
+        <DropdownMenu menuWidth={220} items={[
+          { label: "Export package (.json)", onClick: async () => { const r = await exportPackageAction(app.id); if (!r.ok) return notify(r.error); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" })); a.download = `${app.slug}.bangon.json`; a.click(); } },
+          { label: "Clone app and base", onClick: async () => { if (!(await confirmDialog("Clone this app?", { message: "Creates a copy of the app and its base structure (no records). Automations in the copy start switched off." }))) return; const r = await cloneAppAction(app.id); if (!r.ok) notify(r.error); else location.href = `/builder/${r.data.appId}`; } },
+          { label: "Save as organisation template", onClick: async () => { const n = await promptDialog("Template name", app.name, { confirmLabel: "Save template" }); if (!n?.trim()) return; const r = await saveAsTemplateAction(app.id, n.trim()); notify(r.ok ? `Saved as template v${r.data.version} (structure only — no records or credentials).` : r.error); } },
+        ]} renderTrigger={(tp) => <button type="button" {...tp} className="p-tbtn" aria-label="More app actions">More</button>} />
         <Button label="Versions" icon={<History size={15} />} onClick={() => setDialog("versions")} />
         <Button label="Publish" variant="primary" icon={<Upload size={15} />} onClick={() => setDialog("publish")} isDisabled={save === "saving" || save === "dirty" || save === "conflict"} />
       </div>
@@ -243,7 +249,7 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
           </> : null}
         </aside>
       </div>
-      {dialog === "publish" && <PublishDialog appId={app.id} onClose={() => setDialog(null)} onDone={(v) => { setDialog(null); notify(`Published v${v}. App mode now shows this version.`); }} />}
+      {dialog === "publish" && <PublishDialog appId={app.id} onClose={() => setDialog(null)} onDone={(v, pending) => { setDialog(null); notify(v ? `Published v${v}. App mode now shows this version.` : `v${pending} is waiting for an owner's approval. Production is unchanged until then.`); }} />}
       {dialog === "versions" && <VersionsDialog appId={app.id} onClose={() => setDialog(null)} />}
       {dialog === "architect" && <ArchitectPanel appId={app.id} onClose={() => setDialog(null)} onChanged={() => location.reload()} />}
       {toast && <div role="status" style={{ position: "fixed", bottom: 20, left: "50%", transform: "translateX(-50%)", background: "var(--color-text-primary)", color: "var(--color-background-surface)", padding: "10px 16px", borderRadius: 8, zIndex: 100, fontSize: 13 }}>{toast}</div>}
@@ -267,16 +273,24 @@ function AppSettings({ app, config, meta, setConfig, notify }: { app: AppInfo; c
   );
 }
 
-function PublishDialog({ appId, onClose, onDone }: { appId: string; onClose: () => void; onDone: (v: number) => void }) {
+function PublishDialog({ appId, onClose, onDone }: { appId: string; onClose: () => void; onDone: (v: number | null, pendingVersion?: number) => void }) {
   const [note, setNote] = useState(""); const [err, setErr] = useState("");
+  const [diff, setDiff] = useState<{ summary: string; pagesAdded: string[]; pagesRemoved: string[]; pagesChanged: { page: string; added: number; removed: number; modified: number }[] } | null>(null);
+  useEffect(() => { diffAppAction(appId, "production", "draft").then((r) => r.ok && setDiff(r.data)); }, [appId]);
   return (
-    <Dialog isOpen onOpenChange={(o) => !o && onClose()} width={460} padding={6} purpose="form">
+    <Dialog isOpen onOpenChange={(o) => !o && onClose()} width={500} padding={6} purpose="form">
       <div style={{ display: "block", flex: "none" }}>
         <h2 style={{ fontSize: 18, fontWeight: 700 }}>Publish this version</h2>
-        <p className="ap-muted" style={{ margin: "6px 0 12px" }}>Creates an immutable version. Everyone using the app sees it immediately; you can roll back at any time.</p>
+        <p className="ap-muted" style={{ margin: "6px 0 12px" }}>Creates an immutable version. Everyone using the app sees it; you can roll back at any time. If your organisation requires approval, an owner reviews it first.</p>
+        {diff && <section aria-label="Changes since the live version" style={{ fontSize: 13, marginBottom: 10 }}>
+          <strong>Changes since the live version:</strong> {diff.summary}
+          <ul style={{ margin: "4px 0 0 18px" }}>{diff.pagesAdded.map((p) => <li key={`a${p}`}>Added page “{p}”</li>)}{diff.pagesRemoved.map((p) => <li key={`r${p}`}>Removed page “{p}”</li>)}{diff.pagesChanged.map((c) => <li key={`c${c.page}`}>“{c.page}”: {c.added} added, {c.removed} removed, {c.modified} changed</li>)}</ul>
+        </section>}
         <label className="bd-field"><span style={{ fontSize: 12, fontWeight: 600 }}>What changed? (optional)</span><input className="bd-input" value={note} onChange={(e) => setNote(e.target.value)} /></label>
         {err && <p role="alert" className="ap-error">{err}</p>}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}><Button label="Cancel" onClick={onClose} /><Button label="Publish" variant="primary" clickAction={async () => { const r = await publishAppAction(appId, note); if (!r.ok) setErr(r.error); else onDone(r.data.version); }} /></div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}><Button label="Cancel" onClick={onClose} />
+          <Button label="Stage only" clickAction={async () => { const r = await stageAppAction(appId, note); if (!r.ok) setErr(r.error); else { onClose(); alertDialog(`Staged v${r.data.version}`, "Builders can open it from App mode with ?env=staging. Production is unchanged."); } }} />
+          <Button label="Publish" variant="primary" clickAction={async () => { const r = await requestPublishAction(appId, note); if (!r.ok) setErr(r.error); else if (r.data.pending) onDone(null, r.data.pending.version); else onDone(r.data.version); }} /></div>
       </div>
     </Dialog>
   );

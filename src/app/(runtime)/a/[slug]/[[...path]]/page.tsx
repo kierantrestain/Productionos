@@ -11,11 +11,12 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function AppRuntimePage({ params, searchParams }: { params: Promise<{ slug: string; path?: string[] }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { slug, path = [] } = await params;
   const sp = await searchParams;
-  const preview = sp.preview === "1";
+  const staging = sp.env === "staging";
+  const preview = sp.preview === "1" || staging; // staging is a read-only look at the release candidate
   const pageFilters = Object.fromEntries(Object.entries(sp).filter(([k, v]) => k.startsWith("f_") && typeof v === "string").slice(0, 10).map(([k, v]) => [k.slice(2), String(v).slice(0, 200)]));
   const ctx = await requirePageContext();
   let rt: Runtime;
-  try { rt = await resolveRuntime(ctx, slug, preview); } catch { notFound(); }
+  try { rt = await resolveRuntime(ctx, slug, staging ? "staging" : preview); } catch { notFound(); }
   const [pageSlug, recordId] = path;
   const page = findPage(rt, pageSlug) as Page | undefined;
   if (!page) notFound(); // a renamed/removed page: the not-found screen links back to the app
