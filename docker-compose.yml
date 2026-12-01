@@ -15,7 +15,7 @@ services:
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U bangon -d bangon"], interval: 5s, timeout: 5s, retries: 20 }
 
   app:
-    build: .
+    build: { context: ., args: { GIT_COMMIT_SHA: "${GIT_COMMIT_SHA:-unknown}" } }
     image: bangon-os:latest
     init: true
     restart: unless-stopped

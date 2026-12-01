@@ -10,7 +10,8 @@ RUN --mount=type=secret,id=ca,required=false \
 
 FROM deps AS build
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1 NEXT_OUTPUT=standalone
+ARG GIT_COMMIT_SHA=unknown
+ENV NEXT_TELEMETRY_DISABLED=1 NEXT_OUTPUT=standalone GIT_COMMIT_SHA=$GIT_COMMIT_SHA
 RUN pnpm build
 
 FROM node:22-alpine AS run

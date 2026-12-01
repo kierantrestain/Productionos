@@ -39,6 +39,7 @@ PROFILES=()
 grep -q '^STORAGE_PROVIDER=s3' .env && PROFILES+=(--profile files)
 grep -q '^AI_PROVIDER=local' .env && grep -q 'ollama:11434' .env && PROFILES+=(--profile ai)
 mkdir -p backups && chmod 700 backups
+export GIT_COMMIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 say "Building and starting (first run takes a few minutes)…"
 docker compose "${PROFILES[@]}" up -d --build
 say "Waiting for the app to become healthy…"

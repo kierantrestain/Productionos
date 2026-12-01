@@ -79,7 +79,7 @@ export async function providerStatuses(ctx: Pick<Ctx, "orgId" | "userId">, setti
       reason: "Google offers no sanctioned way for third-party apps to use consumer Gemini plans. Connect a Gemini client over MCP, or use a Gemini API key.",
       policy: "Use an MCP-capable Gemini client with the Bang On OS MCP server." },
     { id: "grok_subscription", label: "Grok subscription", kind: "external_agent", available: false, capabilities: { ...ALL, background: false },
-      reason: "No official programme lets third-party apps use Grok consumer plans (not verified as of Dec 2026). Use an xAI API key or an MCP-capable client.",
+      reason: "xAI lets SuperGrok / X Premium plans sign in only to specific partner tools; Bang On OS is not one of them. Use an xAI API key (pay per use) or an MCP-capable client.",
       policy: "Use the Grok API (pay per use) or an MCP-capable client." },
   ];
 }

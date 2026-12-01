@@ -5,10 +5,8 @@ router never silently switches to a paid API. All AI features use one router (`s
 AI fields, analysis, natural-language filters, the base builder and system planner, the architect, the
 assistant, agents and workforce tasks, and automation AI steps.
 
-> **Provider-policy statements on this page are to be re-verified against official provider
-> documentation before release.** They reflect the policy notes recorded in the completion tracker
-> (checked 2026-12-01 from press coverage and forum posts, not primary documentation) and the statuses
-> the code reports. They have not been verified against primary sources for this document.
+> **Provider policy re-checked against official provider documentation on 2026-12-01** (sources below).
+> Policies change; re-check before relying on them commercially.
 
 ## Provider matrix
 
@@ -22,9 +20,22 @@ assistant, agents and workforce tasks, and automation AI steps.
 | Grok / xAI API (`xai_api`) | Metered (optional) | `XAI_API_KEY` (+ enablement and opt-in). Optional `XAI_MODEL`, `XAI_SMALL_MODEL`. | as above | Billed per token by xAI. No PDF input. |
 | Claude subscription (Free/Pro/Max) | External agent | Not usable as a provider | "Anthropic doesn't allow third-party apps to use Claude … subscriptions. Connect Claude … over MCP instead." | Connect Claude's own apps to the Bang On OS MCP server. |
 | Gemini subscription (Google AI Pro/Ultra) | External agent | Not usable as a provider | "Google offers no sanctioned way for third-party apps to use consumer Gemini plans…" | Use an MCP-capable Gemini client, or a Gemini API key. |
-| Grok subscription | External agent | Not usable as a provider | "No official programme lets third-party apps use Grok consumer plans (not verified as of Dec 2026)…" | Use an xAI API key or an MCP-capable client. |
+| Grok subscription | External agent | Not usable as a provider | "xAI lets SuperGrok / X Premium plans sign in only to specific partner tools…" | xAI documents subscription sign-in for named partner tools (OpenCode, Kilo Code, OpenClaw). There is no open programme; using it here would need an xAI partnership. Use an xAI API key or an MCP-capable client. |
 
 Default model names are set in `router.ts` and can be overridden with the environment variables above.
+
+## Official sources (checked 2026-12-01)
+
+| Provider | What the official documentation says | Consequence for Bang On OS |
+|---|---|---|
+| OpenAI | Sign in with ChatGPT offers website sign-in, a ChatGPT plugin path (limited trial for selected commercial partners) and **ChatGPT plan usage for "open-source partners and selected private clients"** with scopes `offline_access resource.invoke chatgpt.tokens.use.direct`. Users choose separately whether an app may use their plan. ([developers.openai.com/siwc](https://developers.openai.com/siwc/llms-full.txt), [help.openai.com](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)) | Implemented. Self-hosted open-source deployments can register as open-source partners; the hosted commercial service needs OpenAI to accept it as a selected private client. **External dependency.** |
+| Anthropic | "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products"; developers must not route requests through Free/Pro/Max/Ultra credentials on behalf of users. Alternatives: API keys, or **linked billing** (customers link their own Claude Console organisation). ([Agent SDK](https://platform.claude.com/docs/en/agent-sdk/overview), [Claude Code legal](https://code.claude.com/docs/en/legal-and-compliance), [linked billing](https://platform.claude.com/docs/en/manage-claude/oauth-apps/organization-billing-connections)) | Claude subscriptions are not a provider. Claude apps connect over MCP. The optional Claude API stays metered and off by default. |
+| Google | Accessing Gemini CLI / Antigravity backends through third-party software is a terms violation; the supported route is a Google AI Studio or Vertex AI API key. ([Gemini CLI terms](https://geminicli.com/docs/resources/tos-privacy/), [FAQ](https://geminicli.com/docs/resources/faq/)) | Gemini subscriptions are not a provider. The optional Gemini API stays metered and off by default. |
+| xAI | SuperGrok / X Premium sign-in is offered inside named partner tools; API billing is separate from Grok subscriptions. ([OpenCode](https://x.ai/news/grok-opencode), [API accounts FAQ](https://docs.x.ai/developers/faq/accounts)) | Not available to Bang On OS without an xAI partnership. |
+
+MCP lets Claude, ChatGPT and other clients **use Bang On OS as a tool inside their own apps**, under their own
+plans. It does **not** give Bang On OS background inference: scheduled agents and automations need the ChatGPT
+plan connection, a private model, or an opted-in metered API.
 
 ## Metered APIs: two switches
 
