@@ -21,7 +21,7 @@ import type { Ctx } from "../auth/context";
 import { AppError } from "../errors";
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER_INFO = { name: "bang-on-os", title: "Bang On OS", version: process.env.APP_VERSION ?? "1.0.0" };
+const SERVER_INFO = { name: "bang-on-os", title: "Bang On OS", version: process.env.APP_VERSION ?? "unknown" };
 
 type ToolDef = { name: string; title: string; description: string; scope: string; input: z.ZodObject; readOnly: boolean; destructive?: boolean; run: (ctx: Ctx, args: Record<string, unknown>) => Promise<unknown> };
 
