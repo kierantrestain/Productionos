@@ -855,3 +855,10 @@ export const workspaceAssistantMessages = pgTable("workspace_assistant_messages"
   content: jsonb("content").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [index("workspace_assistant_thread").on(t.threadId, t.createdAt)]);
+
+/** Last values written by a sync for each source record — used to detect local-vs-source conflicts. */
+export const syncState = pgTable("sync_state", {
+  syncId: uuid("sync_id").notNull().references(() => syncSources.id, { onDelete: "cascade" }),
+  sourceRef: text("source_ref").notNull(),
+  values: jsonb("values").$type<Record<string, unknown>>().notNull(),
+}, (t) => [primaryKey({ columns: [t.syncId, t.sourceRef] })]);

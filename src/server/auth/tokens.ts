@@ -24,7 +24,7 @@ import { contextForUser } from "./sessions";
 export type TokenKind = "api" | "mcp" | "mcp_oauth" | "mcp_refresh";
 export const TOKEN_PREFIX: Record<TokenKind, string> = { api: "pat_", mcp: "mcp_", mcp_oauth: "mcpo_", mcp_refresh: "mcpr_" };
 export const TOKEN_SCOPES: Record<TokenKind, readonly string[]> = {
-  api: ["bases:read", "schema:read", "records:read", "records:write", "schema:write", "apps:read", "automations:run", "approvals:read"],
+  api: ["bases:read", "schema:read", "records:read", "records:write", "schema:write", "apps:read", "automations:run", "approvals:read", "tasks:read", "tasks:write"],
   mcp: ["workspace:read", "records:read", "records:write", "schema:propose", "apps:propose", "workflows:run", "tasks:read", "tasks:write"],
   mcp_oauth: [], mcp_refresh: [],
 };

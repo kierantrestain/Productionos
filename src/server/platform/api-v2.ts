@@ -130,6 +130,41 @@ export async function apiDeleteRecord(ctx: Ctx, tableId: string, recordId: strin
   return { id: recordId, deleted: true };
 }
 
+// ───────── Apps, schema changes, workflows, approvals, agent tasks ─────────
+export async function apiListApps(ctx: Ctx) {
+  const { listApps } = await import("../apps/apps");
+  return { apps: (await listApps(ctx)).map((a) => ({ id: a.id, name: a.name, slug: a.slug, baseId: a.baseId, audience: a.audience, published: !!a.publishedVersionId })) };
+}
+export async function apiCreateField(ctx: Ctx, tableId: string, body: unknown) {
+  const b = (body ?? {}) as { name?: string; type?: string; options?: Record<string, unknown>; description?: string };
+  if (!b.name || !b.type) throw invalid("Send `name` and `type`.");
+  const { createField } = await import("./schema");
+  const f = await createField(ctx, tableId, { name: b.name, type: b.type as never, options: (b.options ?? {}) as never, description: b.description ?? null });
+  return { id: f.id, name: f.name, type: f.type };
+}
+export async function apiRunAutomation(ctx: Ctx, automationId: string, body: unknown) {
+  const recordId = String((body as { recordId?: string })?.recordId ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(recordId)) throw invalid("Send the `recordId` to run the automation on.");
+  const key = String((body as { idempotencyKey?: string })?.idempotencyKey ?? "").slice(0, 64) || undefined;
+  const { runAutomationForRecord } = await import("./automations");
+  return runAutomationForRecord(ctx, automationId, recordId, key ? `api-${key}` : `api-${Date.now()}`);
+}
+export async function apiListApprovals(ctx: Ctx, baseId: string) {
+  const { listApprovals } = await import("./approvals");
+  return { approvals: (await listApprovals(ctx, baseId)).map((a) => ({ id: a.id, kind: a.kind, summary: a.summary, status: a.status, source: a.source, createdAt: a.createdAt })) };
+}
+export async function apiListAgentTasks(ctx: Ctx, q: URLSearchParams) {
+  const { listTasks } = await import("../agents/workforce");
+  return { tasks: (await listTasks(ctx, { status: q.get("status") ?? undefined })).slice(0, 200).map((t) => ({ id: t.id, title: t.title, agent: t.agentName, status: t.status, trigger: t.trigger, result: t.result, error: t.error, createdAt: t.createdAt })) };
+}
+export async function apiCreateAgentTask(ctx: Ctx, body: unknown) {
+  const b = (body ?? {}) as { agentId?: string; title?: string; instructions?: string };
+  if (!b.agentId || !b.title) throw invalid("Send `agentId` and `title`.");
+  const { createTask } = await import("../agents/workforce");
+  const t = await createTask(ctx, { agentId: b.agentId, title: b.title, instructions: b.instructions });
+  return { id: t.id, status: t.status };
+}
+
 export function openApiDocument(origin: string) {
   const rec = { type: "object", properties: { id: { type: "string", format: "uuid" }, createdTime: { type: "string", format: "date-time" }, fields: { type: "object", additionalProperties: true } } };
   const errResp = { description: "Error", content: { "application/json": { schema: { type: "object", properties: { error: { type: "object", properties: { type: { type: "string" }, message: { type: "string" } } } } } } } };
@@ -137,7 +172,7 @@ export function openApiDocument(origin: string) {
   const p = (name: string) => ({ name, in: "path", required: true, schema: { type: "string" } });
   return {
     openapi: "3.1.0",
-    info: { title: "Bang On OS API", version: "2.0.0", description: "Records and schema of the bases a personal access token's owner can access. Tokens act as their creator, so all base, table and field permissions apply." },
+    info: { title: "Bang On OS API", version: "2.1.0", description: "Records, schema, apps, workflows, approvals and agent tasks in the bases a personal access token's owner can access. Tokens act as their creator's live identity, capped by the token's role ceiling and scopes, so all base, table, field and record permissions apply." },
     servers: [{ url: `${origin}/api/v2` }],
     components: { securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "Personal access token (pat_…). Scopes: " + V2_SCOPES.join(", ") } }, schemas: { Record: rec } },
     paths: {
@@ -151,6 +186,14 @@ export function openApiDocument(origin: string) {
         get: { summary: "Get a record", parameters: [p("tableId"), p("recordId")], ...sec("records:read"), responses: { 200: { description: "Record" } } },
         patch: { summary: "Update fields of a record", parameters: [p("tableId"), p("recordId")], ...sec("records:write"), responses: { 200: { description: "Record" } } },
         delete: { summary: "Delete a record (restorable in the app)", parameters: [p("tableId"), p("recordId")], ...sec("records:write"), responses: { 200: { description: "Deleted" } } },
+      },
+      "/tables/{tableId}/fields": { post: { summary: "Add a field (creator access)", parameters: [p("tableId")], ...sec("schema:write"), requestBody: { content: { "application/json": { schema: { type: "object", required: ["name", "type"], properties: { name: { type: "string" }, type: { type: "string" }, options: { type: "object" }, description: { type: "string" } } } } } }, responses: { 201: { description: "Created field" } } } },
+      "/apps": { get: { summary: "List apps", ...sec("apps:read"), responses: { 200: { description: "Apps" } } } },
+      "/automations/{automationId}/run": { post: { summary: "Run an enabled automation on one record (needs edit access to its table; outbound steps still need approval)", parameters: [p("automationId")], ...sec("automations:run"), requestBody: { content: { "application/json": { schema: { type: "object", required: ["recordId"], properties: { recordId: { type: "string" }, idempotencyKey: { type: "string", description: "Repeat calls with the same key run once" } } } } } }, responses: { 200: { description: "Run outcome" } } } },
+      "/bases/{baseId}/approvals": { get: { summary: "Pending approvals in a base", parameters: [p("baseId")], ...sec("approvals:read"), responses: { 200: { description: "Approvals" } } } },
+      "/agent-tasks": {
+        get: { summary: "List agent tasks", parameters: [{ name: "status", in: "query", schema: { type: "string" } }], ...sec("tasks:read"), responses: { 200: { description: "Tasks" } } },
+        post: { summary: "Assign a task to an agent", ...sec("tasks:write"), requestBody: { content: { "application/json": { schema: { type: "object", required: ["agentId", "title"], properties: { agentId: { type: "string" }, title: { type: "string" }, instructions: { type: "string" } } } } } }, responses: { 201: { description: "Queued task" } } },
       },
     },
   };

@@ -169,6 +169,13 @@
       "when": 1795400700000,
       "tag": "0023_agent_workforce",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795400800000,
+      "tag": "0024_sync_state",
+      "breakpoints": true
     }
   ]
 }
