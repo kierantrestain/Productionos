@@ -5,7 +5,7 @@
  */
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { baseFields, baseRecords, baseViews, type ViewConfig } from "@/db/schema";
+import { baseFields, baseRecords, baseTables, baseViews, type ViewConfig } from "@/db/schema";
 import { FIELD_TYPES, newChoiceId, type FieldOptions, type FieldType, COLORS } from "@/lib/platform/fields";
 import type { Ctx } from "../auth/context";
 import { invalid } from "../errors";
@@ -20,8 +20,8 @@ export interface SpecField {
   via?: string; target?: string; fn?: string;          // lookup / rollup / count
   formula?: string; options?: FieldOptions;
 }
-export interface SpecView { name: string; type: string; groupBy?: string; kanbanBy?: string; dateField?: string; sortBy?: string; filter?: { field: string; op: string; value?: unknown } }
-export interface SpecTable { name: string; description?: string; fields: SpecField[]; records?: Record<string, unknown>[]; views?: SpecView[] }
+export interface SpecView { name: string; type: string; fields?: string[]; access?: "organisation" | "authenticated" | "public"; groupBy?: string; kanbanBy?: string; dateField?: string; sortBy?: string; filter?: { field: string; op: string; value?: unknown } }
+export interface SpecTable { name: string; description?: string; fields: SpecField[]; records?: Record<string, unknown>[]; views?: SpecView[]; permissions?: import("@/db/schema").TablePermissions }
 export interface BaseSpec { name: string; icon?: string; color?: string; description?: string; templateKey?: string; tables: SpecTable[] }
 
 const PLAIN = (t: FieldType) => !["link", "lookup", "rollup", "count", "formula"].includes(t);
@@ -63,6 +63,7 @@ export async function createBaseFromSpec(ctx: Ctx, spec: BaseSpec, opts: { intoB
       const p = t.fields[0];
       const tbl = await createTableTx(tx, ctx, base.id, t.name, [{ name: p.name, type: p.type, options: p.choices ? choiceOpts(p) : p.options }]);
       tableIds.set(t.name, tbl.id);
+      if (t.permissions) await tx.update(baseTables).set({ permissions: t.permissions }).where(eq(baseTables.id, tbl.id));
       fieldIds.set(key(t.name, p.name), tbl.primaryFieldId!);
     }
     const insertField = async (tableName: string, f: SpecField, options: FieldOptions, sortOrder: number) => {
@@ -150,7 +151,8 @@ export async function createBaseFromSpec(ctx: Ctx, spec: BaseSpec, opts: { intoB
       if (v.kanbanBy) config.kanbanFieldId = fid(v.kanbanBy);
       if (v.dateField) config.dateFieldId = fid(v.dateField);
       if (v.filter && fid(v.filter.field)) config.filters = { conjunction: "and", conditions: [{ fieldId: fid(v.filter.field)!, op: v.filter.op, value: v.filter.value }] };
-      if (v.type === "form") config.form = { title: v.name, fields: t.fields.filter((f) => PLAIN(f.type) || f.type === "link").map((f) => ({ fieldId: fid(f.name)! })) };
+      if (v.type === "form" && v.fields?.length) config.form = { title: v.name, items: v.fields.map((n) => ({ fieldId: fid(n)! })).filter((x) => x.fieldId), access: { mode: v.access ?? "organisation" } } as never;
+      else if (v.type === "form") config.form = { title: v.name, fields: t.fields.filter((f) => PLAIN(f.type) || f.type === "link").map((f) => ({ fieldId: fid(f.name)! })) };
       await tx.insert(baseViews).values({ orgId: ctx.orgId, createdBy: ctx.userId, tableId: tableIds.get(t.name)!, name: v.name, type: v.type, config, sortOrder: 10 });
     }
     return { baseId: base.id, tableIds: Object.fromEntries(tableIds) };

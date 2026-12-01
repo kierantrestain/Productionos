@@ -27,6 +27,7 @@ const Comp = z.object({
   opensPage: S.describe("Key of a detail page rows open, else empty"), text: S.describe("Heading subtitle or text body"),
   buttonAction: z.enum(["none", "navigate", "update_record"]), buttonPage: S, buttonSet: z.array(z.object({ field: S, value: S })),
 });
+const ROLES = ["editor", "creator", "owner"] as const;
 const PlanSchema = z.object({
   name: S, description: S,
   color: z.enum(["blue", "cyan", "teal", "green", "yellow", "orange", "red", "pink", "purple", "gray"]),
@@ -36,6 +37,8 @@ const PlanSchema = z.object({
     sampleRows: z.array(z.array(z.object({ field: S, value: S }))),
   })),
   pages: z.array(z.object({ key: S, title: S, heading: S, icon: z.enum(["dashboard", "users", "funnel", "briefcase", "file", "folder", "check", "chart", "calendar", "receipt", "package", "list", "home", "message"]), kind: z.enum(["dashboard", "detail"]), table: S.describe("Detail pages: the record table"), components: z.array(Comp) })),
+  forms: z.array(z.object({ name: S, table: S, fields: z.array(S).describe("Plain or link fields of the table, in order"), access: z.enum(["organisation", "authenticated", "public"]) })).default([]),
+  permissions: z.array(z.object({ table: S, create: z.enum(ROLES), edit: z.enum(ROLES), delete: z.enum(ROLES), records: z.enum(["all", "own"]).describe("own: people below creator only see records they created") })).default([]),
   automations: z.array(z.object({ name: S, table: S, when: z.enum(["record_created", "record_updated"]), watchField: S, filter: z.array(Cond), action: z.enum(["add_comment", "create_record"]), comment: S, createIn: S, linkVia: S, set: z.array(z.object({ field: S, value: S })) })),
   summary: S.describe("Two or three sentences explaining the design choices"),
 });
@@ -45,6 +48,7 @@ const SYSTEM = `You design complete business operating systems on a no-code plat
 Data rules: 2–9 tables; the first field of every table is singleLineText; field types: ${FTYPES.join(", ")}; link each relationship once (inverse is automatic, named after the source table); rollup/count via a link field; formulas use {Field name}. Fill unused properties with "" or [].
 Sample rows: 3–6 clearly fictional example rows per table (no real people); link values = the target row's first-field text, several separated by " | ".
 App rules: a dashboard first (4 KPI cards of width 3, a chart, a kanban or table, recent activity), one list page per main table, and a detail page (kind "detail") for the 2–3 most important tables with a "record" component plus related tables (relatedVia = the link field in that table pointing to the page's table). Table/kanban rows should open the matching detail page (opensPage). Forms only use plain fields. Component field names must exist in the referenced table.
+Forms: one data-entry form per table people submit into (organisation access unless the request says customers or the public submit it; fields must be plain or link fields of that table). Permissions: one entry per table; default create/edit "editor", delete "creator", records "all"; use records "own" only when people should only see their own entries.
 Automations: internal only (comment or create a linked record); they will be created switched off for review. Never invent prices, legal terms or personal data.`;
 
 /** Static check that a plan is internally consistent. Returns problems (empty = OK). */
@@ -64,6 +68,16 @@ export function checkPlan(p: Plan): string[] {
     }
   }
   for (const a of p.automations) if (!t.has(a.table.toLowerCase())) out.push(`Automation “${a.name}” uses unknown table “${a.table}”.`);
+  if (!p.tables.length) out.push("Add at least one table.");
+  if (!p.pages.length) out.push("Add at least one page.");
+  const COMPUTED = ["formula", "rollup", "count", "lookup"];
+  for (const f of p.forms ?? []) {
+    const tb = t.get(f.table.toLowerCase());
+    if (!tb) { out.push(`Form “${f.name}” uses unknown table “${f.table}”.`); continue; }
+    if (!f.fields.length) out.push(`Form “${f.name}” has no questions.`);
+    for (const n of f.fields) { const fd = tb.fields.find((x) => x.name.toLowerCase() === n.toLowerCase()); if (!fd) out.push(`Form “${f.name}” asks for unknown field “${tb.name}.${n}”.`); else if (COMPUTED.includes(fd.type)) out.push(`Form “${f.name}” can't ask for calculated field “${n}”.`); }
+  }
+  for (const pm of p.permissions ?? []) if (!t.has(pm.table.toLowerCase())) out.push(`Permissions refer to unknown table “${pm.table}”.`);
   return out;
 }
 
@@ -76,7 +90,10 @@ export function planToSpecs(p: Plan): { base: BaseSpec; app: AppSpec } {
         ...(f.choices.length ? { choices: f.choices } : {}), ...(f.type === "link" ? { linkTo: f.linkTo } : {}),
         ...(f.type === "rollup" || f.type === "count" ? { via: f.via } : {}), ...(f.type === "rollup" ? { target: f.target, fn: f.fn || "sum" } : {}), ...(f.type === "formula" ? { formula: f.formula } : {}) }));
       const links = new Set(fields.filter((f) => f.type === "link").map((f) => f.name));
-      return { name: t.name.trim(), description: t.description, fields, records: t.sampleRows.slice(0, 20).map((row) => Object.fromEntries(row.map(({ field, value }) => [field, links.has(field) ? value.split("|").map((s) => s.trim()).filter(Boolean) : value]))) };
+      const pm = (p.permissions ?? []).find((x) => x.table.toLowerCase() === t.name.toLowerCase());
+      const views = (p.forms ?? []).filter((f) => f.table.toLowerCase() === t.name.toLowerCase()).map((f) => ({ name: f.name.trim() || `${t.name} form`, type: "form", fields: f.fields.map((n) => t.fields.find((x) => x.name.toLowerCase() === n.toLowerCase())?.name.trim() ?? n), access: f.access }));
+      return { name: t.name.trim(), description: t.description, fields, ...(views.length ? { views } : {}),
+        ...(pm ? { permissions: { create: pm.create, edit: pm.edit, delete: pm.delete, ...(pm.records === "own" ? { records: { mode: "own" as const } } : {}) } } : {}), records: t.sampleRows.slice(0, 20).map((row) => Object.fromEntries(row.map(({ field, value }) => [field, links.has(field) ? value.split("|").map((s) => s.trim()).filter(Boolean) : value]))) };
     }),
   };
   validateSpec(base);
@@ -103,6 +120,23 @@ export function planToSpecs(p: Plan): { base: BaseSpec; app: AppSpec } {
   return { base, app };
 }
 
+/** An empty blueprint for building without AI (one table, one page). */
+export function blankPlan(name = "New system"): Plan {
+  return { name, description: "", color: "blue", summary: "", forms: [], automations: [],
+    tables: [{ name: "Items", description: "", sampleRows: [], fields: [{ name: "Name", type: "singleLineText", choices: [], linkTo: "", via: "", target: "", fn: "", formula: "" }, { name: "Status", type: "singleSelect", choices: ["To do", "Doing", "Done"], linkTo: "", via: "", target: "", fn: "", formula: "" }] }],
+    permissions: [{ table: "Items", create: "editor", edit: "editor", delete: "creator", records: "all" }],
+    pages: [{ key: "home", title: "Home", heading: "", icon: "dashboard", kind: "dashboard", table: "", components: [{ type: "table", width: 12, title: "Items", table: "Items", aggregation: "count", field: "", groupBy: "", target: 0, chart: "bar", format: "number", fields: ["Name", "Status"], filter: [], relatedVia: "", opensPage: "", text: "", buttonAction: "none", buttonPage: "", buttonSet: [] }] }] };
+}
+
+/** Validate an edited blueprint (structure + spec) without creating anything. */
+export function reviewPlan(plan: Plan): string[] {
+  const parsed = PlanSchema.safeParse({ ...plan, forms: plan?.forms ?? [], permissions: plan?.permissions ?? [] });
+  if (!parsed.success) return [`The blueprint is malformed: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`];
+  const problems = checkPlan(parsed.data);
+  if (!problems.length) try { planToSpecs(parsed.data); } catch (e) { problems.push((e as Error).message); }
+  return problems;
+}
+
 export async function planSystem(ctx: Pick<Ctx, "orgId" | "userId">, description: string, previous?: Plan, change?: string): Promise<{ plan: Plan; problems: string[] }> {
   const text = description.trim();
   if (text.length < 8 || text.length > 4000) throw invalid("Describe the system in 8–4,000 characters.");
@@ -124,8 +158,8 @@ export async function planSystem(ctx: Pick<Ctx, "orgId" | "userId">, description
 
 export async function applyPlan(ctx: Ctx, plan: Plan) {
   if (!["owner", "creator"].includes(ctx.platformRole)) throw invalid("Only owners and creators can create systems.");
-  const problems = checkPlan(plan);
+  const problems = reviewPlan(plan);
   if (problems.length) throw invalid(`The plan has problems to fix first: ${problems.slice(0, 3).join(" ")}`);
-  const { base, app } = planToSpecs(plan);
+  const { base, app } = planToSpecs({ ...plan, forms: plan.forms ?? [], permissions: plan.permissions ?? [] });
   return createSystem(ctx, base, app, { templateKey: "ai-plan" });
 }

@@ -100,6 +100,13 @@ export async function planSystemAction(description: string, previous?: import("@
     return planSystem(ctx, description, previous, change);
   });
 }
+/** Validate an edited blueprint (no side effects). */
+export async function reviewPlanAction(plan: import("@/server/apps/ai-plan").Plan) {
+  return toResult(async () => { await requireContext(); const { reviewPlan } = await import("@/server/apps/ai-plan"); return reviewPlan(plan); });
+}
+export async function blankPlanAction() {
+  return toResult(async () => { await requireContext(); const { blankPlan } = await import("@/server/apps/ai-plan"); return blankPlan(); });
+}
 export async function applyPlanAction(plan: import("@/server/apps/ai-plan").Plan) {
   return toResult(async () => { const { applyPlan } = await import("@/server/apps/ai-plan"); const r = await applyPlan(await requireContext(), plan); done(); return r; });
 }
