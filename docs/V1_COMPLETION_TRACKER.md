@@ -182,3 +182,14 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Performance at 200k rows | Preserved | grid 61 ms, filter 132 ms, search 921 ms, formula sort 3045 ms (docs/PERFORMANCE.md) |
 | Upgrade 1.0.0 → 1.1.0 | Done | 120 → 123 tables, no row changes, 27 migrations; 0026 additive |
 | Docker clean install of release candidate | Done | build → up → 27 migrations → setup → template → jobs 200 → backup (sha256 OK) → restore to scratch DB (27 migrations, records). Fixed: first backup now waits for migrations (previously could write an empty dump) |
+
+### Release 1.1.0 (2026-12-01)
+| Item | Status | Evidence |
+|---|---|---|
+| Restore point before migrations | Recorded | 2026-12-01T19:47:39Z: production 1.0.0 at 00386b4, 26 migrations. Roll back with Neon point-in-time restore to that time plus Vercel instant rollback to the 1.0.0 deployment. 0026 is additive. No manual Neon snapshot (no Neon access from this session). |
+| CI on release commit | Green | `verify` succeeded on 129ac43 |
+| Merge to `main` and deploy | Done | `main` c18f12c → 129ac43; production branch `claude/zen-volta-h99wya` 00386b4 → 129ac43 (fast-forward) |
+| `/api/health` | Done | `{"version":"1.1.0","commit":"129ac43…","migrations":27,"db":"up"}` |
+| Production checks (unauthenticated) | Done | `/` and `/workforce` and `/setup` → `/login`; wrong password refused with a message; forgot-password page; `/workspace/ai` → login; invalid form token → 404; `/form/*` sends `frame-ancestors *`, other routes `X-Frame-Options: DENY`; 0 page JS errors; Vercel runtime errors in the last hour: none |
+| Production checks (authenticated) | Blocked (credentials) | hosted signup is invitation-only and no production login is available; the same journeys pass in CI E2E |
+| Tag and GitHub release v1.1.0 | Blocked (session permission) | command in docs/RELEASE_V1.1.0.md |
