@@ -10,7 +10,7 @@ import type { Plan } from "@/server/apps/ai-plan";
 
 const IDEAS = [
   "A creative agency OS: clients, contacts, deals with stages and value, projects, tasks and invoices, with a sales dashboard",
-  "A production company OS: productions, episodes, shoot days, crew bookings and budgets with a producer dashboard",
+  "An events agency OS: events, venues, supplier bookings, staffing and budgets with a director's dashboard",
   "A coaching business: programmes, clients, sessions, payments and renewals with a client success dashboard",
   "An events company: events, venues, suppliers, run-of-show and budget vs actuals",
 ];

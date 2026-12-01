@@ -201,7 +201,7 @@ export const sourceRecords = pgTable("source_records", {
   sourceHash: text("source_hash").notNull(),
   migrationStatus: text("migration_status").notNull(), // imported | archived | exception | updated | unchanged
   resolutionNote: text("resolution_note"),
-  /** Raw cells for forensic comparison. Restricted to org_admin; never shown on crew screens. */
+  /** Raw cells for forensic comparison. Restricted to org_admin; never shown on operational screens. */
   raw: jsonb("raw"),
   importedAt: ts("imported_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("source_records_key").on(t.orgId, t.baseId, t.tableId, t.recordId), index("source_records_target").on(t.targetEntityType, t.targetId)]);

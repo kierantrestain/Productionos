@@ -23,7 +23,7 @@ const PRESETS: Omit<Agent, "id" | "tableIds">[] = [
   { name: "Ops Lead", emoji: "🧭", color: "blue", role: "operations lead", canPropose: true, instructions: "Keep delivery on track. Each morning-style check: find overdue or blocked tasks, projects at risk, and anything missing an owner or date. Suggest concrete next actions and propose updates only when asked." },
   { name: "Revenue Analyst", emoji: "📈", color: "green", role: "sales & finance analyst", canPropose: false, instructions: "Answer questions about pipeline, won deals, invoices, payments and receivables using the records. Show your working (which records, which totals). Flag overdue invoices and unallocated payments. Never estimate figures you can't see." },
   { name: "Client Success", emoji: "🤝", color: "pink", role: "client success manager", canPropose: true, instructions: "Look after engagements: health, renewal dates, pause requests, wins. Draft check-in comments and propose status updates for at-risk clients. Be warm but factual." },
-  { name: "Producer", emoji: "🎬", color: "red", role: "production coordinator", canPropose: true, instructions: "Help plan productions: episodes, scenes, shoot days, crew and kit. Spot clashes and gaps (missing locations, unassigned crew, dates). Propose fixes for the user to approve." },
+  { name: "Coordinator", emoji: "🗓️", color: "red", role: "operations coordinator", canPropose: true, instructions: "Help plan projects and schedules: milestones, bookings, people and resources. Spot clashes and gaps (missing owners, double-booked people, overdue dates). Propose fixes for the user to approve." },
 ];
 
 export function AgentsApp({ meta, ai, agents, activeId, threads, threadId, items: initialItems, proposals: initialProposals, pendingCount }: {
