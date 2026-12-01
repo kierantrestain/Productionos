@@ -36,7 +36,7 @@ const cal = (title: string, table: string, dateField: string, fields: string[]):
 const record = (): NComp => ({ type: "record", w: 12, props: { allowEdit: true, showRelated: true, showComments: true } });
 
 // ───────── Construction ─────────
-const CONSTRUCTION_BASE: BaseSpec = { name: "Construction (demo)", icon: "building", color: "orange", tables: [
+const CONSTRUCTION_BASE: BaseSpec = { name: "Construction (demo)", description: "Fictional demo data: projects, sites, subcontractors, inspections and defects.", icon: "building", color: "orange", tables: [
   tbl("Projects", [txt("Project"), txt("Client"), sel("Status", "Planning:gray|Active:blue|Snagging:orange|Complete:green"), date("Start"), date("Handover"), money("Budget"), count("Sites", "Sites")], [
     { Project: "Riverside Apartments (demo)", Client: "Harbour Homes (demo)", Status: "Active", Start: "2026-09-01", Handover: "2027-06-30", Budget: 4200000 },
     { Project: "Northgate School Extension (demo)", Client: "Northgate Trust (demo)", Status: "Snagging", Start: "2026-03-01", Handover: "2026-12-20", Budget: 1800000 },
@@ -77,7 +77,7 @@ const CONSTRUCTION_APP: AppSpec = { name: "Construction Ops", description: "Proj
 ] };
 
 // ───────── Manufacturing ─────────
-const MANUFACTURING_BASE: BaseSpec = { name: "Manufacturing (demo)", icon: "factory", color: "blue", tables: [
+const MANUFACTURING_BASE: BaseSpec = { name: "Manufacturing (demo)", description: "Fictional demo data: suppliers, products, purchase orders, line items and quality inspections.", icon: "factory", color: "blue", tables: [
   tbl("Suppliers", [txt("Supplier"), txt("Country"), email(), stars("Rating")], [
     { Supplier: "Steelworks Ltd (demo)", Country: "UK", Email: "orders@steelworks.example.test", Rating: 4 },
     { Supplier: "Polymer Co (demo)", Country: "DE", Email: "sales@polymer.example.test", Rating: 3 },
@@ -120,7 +120,7 @@ const MANUFACTURING_APP: AppSpec = { name: "Manufacturing Ops", description: "Su
 ] };
 
 // ───────── Recruitment agency ─────────
-const RECRUITMENT_BASE: BaseSpec = { name: "Recruitment agency (demo)", icon: "users", color: "purple", tables: [
+const RECRUITMENT_BASE: BaseSpec = { name: "Recruitment agency (demo)", description: "Fictional demo data: employers, vacancies, candidates, applications, interviews and placements.", icon: "users", color: "purple", tables: [
   tbl("Employers", [txt("Employer"), sel("Industry", "Technology|Healthcare|Finance|Retail|Construction"), email(), txt("Contact")], [
     { Employer: "BrightTech (demo)", Industry: "Technology", Email: "talent@brighttech.example.test", Contact: "Dana Hughes" },
     { Employer: "CareWell Clinics (demo)", Industry: "Healthcare", Email: "hr@carewell.example.test", Contact: "Leo Grant" },
