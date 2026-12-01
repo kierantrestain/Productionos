@@ -35,7 +35,20 @@ export function ComponentInspector({ comp, page, config, meta, onChange, tab }: 
   const setData = (patch: Partial<NonNullable<Component["props"]["data"]>>) => set({ data: { ...(p.data ?? { tableId: "" }), ...patch } as NonNullable<Component["props"]["data"]> });
   const id = (s: string) => `${comp.id}-${s}`;
 
-  if (tab === "visibility") return <Field label="Visible to"><Roles value={comp.visibleTo} onChange={(r) => onChange({ ...comp, visibleTo: r })} /></Field>;
+  if (tab === "visibility") return (
+    <>
+      <Field label="Visible to"><Roles value={comp.visibleTo} onChange={(r) => onChange({ ...comp, visibleTo: r })} /></Field>
+      {(config.variables?.length ?? 0) > 0 && <Field label="Only when a variable matches" htmlFor={id("vw-var")}>
+        <select id={id("vw-var")} className="bd-input" value={comp.visibleWhen?.variable ?? ""} onChange={(e) => onChange({ ...comp, visibleWhen: e.target.value ? { variable: e.target.value, op: comp.visibleWhen?.op ?? "is", value: comp.visibleWhen?.value ?? "" } : undefined })}>
+          <option value="">Always show</option>{config.variables!.map((v) => <option key={v.name} value={v.name}>{v.label || v.name}</option>)}
+        </select>
+        {comp.visibleWhen && <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+          <select aria-label="Condition" className="bd-input" value={comp.visibleWhen.op} onChange={(e) => onChange({ ...comp, visibleWhen: { ...comp.visibleWhen!, op: e.target.value as "is" } })}><option value="is">is</option><option value="isNot">is not</option><option value="isEmpty">is empty</option><option value="isNotEmpty">is not empty</option></select>
+          {["is", "isNot"].includes(comp.visibleWhen.op) && <input aria-label="Value" className="bd-input" value={comp.visibleWhen.value ?? ""} onChange={(e) => onChange({ ...comp, visibleWhen: { ...comp.visibleWhen!, value: e.target.value } })} />}
+        </div>}
+      </Field>}
+    </>
+  );
 
   if (tab === "props") return (
     <>
@@ -150,10 +163,15 @@ function ButtonInspector({ comp, config, meta, page, set }: { comp: Component; c
       <Field label="Style" htmlFor={`${comp.id}-vr`}><select id={`${comp.id}-vr`} className="bd-input" value={comp.props.variant ?? "primary"} onChange={(e) => set({ variant: e.target.value as "primary" })}><option value="primary">Primary</option><option value="secondary">Secondary</option><option value="danger">Danger</option></select></Field>
       <Field label="When clicked" htmlFor={`${comp.id}-ak`}>
         <select id={`${comp.id}-ak`} className="bd-input" value={a.kind} onChange={(e) => set({ action: { kind: e.target.value as ButtonAction["kind"] } })}>
-          <option value="navigate">Go to a page</option><option value="create_record">Create a record</option><option value="update_record">Update this page&apos;s record</option><option value="run_automation">Run an automation on this record</option><option value="open_url">Open a link</option>
+          <option value="navigate">Go to a page</option><option value="create_record">Create a record</option><option value="update_record">Update this page&apos;s record</option><option value="run_automation">Run an automation on this record</option><option value="open_url">Open a link</option><option value="set_variable">Set an app variable</option>
         </select>
       </Field>
       {a.kind === "navigate" && <Field label="Page" htmlFor={`${comp.id}-pg`}><select id={`${comp.id}-pg`} className="bd-input" value={a.pageId ?? ""} onChange={(e) => setA({ pageId: e.target.value })}><option value="">Choose…</option>{config.pages.map((x) => <option key={x.id} value={x.id}>{x.title}{x.kind === "detail" ? " (detail)" : ""}</option>)}</select></Field>}
+      {a.kind === "set_variable" && <Field label="Variable and value" htmlFor={`${comp.id}-sv`}>
+        <select id={`${comp.id}-sv`} className="bd-input" value={a.variable ?? ""} onChange={(e) => setA({ variable: e.target.value })}><option value="">Choose…</option>{(config.variables ?? []).map((v) => <option key={v.name} value={v.name}>{v.label || v.name}</option>)}</select>
+        <input aria-label="Value to set" className="bd-input" style={{ marginTop: 4 }} value={a.value ?? ""} onChange={(e) => setA({ value: e.target.value })} placeholder="Value (blank clears it)" />
+        {!(config.variables?.length) && <p className="ap-muted" style={{ fontSize: 12 }}>Add variables under Theme &amp; variables first.</p>}
+      </Field>}
       {a.kind === "open_url" && <Field label="URL (https)" htmlFor={`${comp.id}-url`}><input id={`${comp.id}-url`} className="bd-input" value={a.url ?? ""} onChange={(e) => setA({ url: e.target.value })} placeholder="https://" /></Field>}
       {a.kind === "run_automation" && <Field label="Automation" htmlFor={`${comp.id}-au`}><select id={`${comp.id}-au`} className="bd-input" value={a.automationId ?? ""} onChange={(e) => setA({ automationId: e.target.value })}><option value="">Choose…</option>{meta.automations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
       {a.kind === "create_record" && <Field label="In table" htmlFor={`${comp.id}-ct`}><select id={`${comp.id}-ct`} className="bd-input" value={a.tableId ?? ""} onChange={(e) => setA({ tableId: e.target.value, values: {} })}><option value="">Choose…</option>{meta.tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>}

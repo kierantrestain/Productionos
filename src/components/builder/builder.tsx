@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog } from "@/components/ui/modal";
-import { Monitor, Tablet, Smartphone, Play, Upload, History, Grid2x2, Trash2, Copy, ArrowLeft, ArrowRight, Plus, Gauge, BarChart3, Table2, Kanban, Activity, Heading, Text, Minus, FormInput, MousePointerClick, FileText, Search, CalendarDays, LayoutGrid, Target, ListFilter, ChevronUp, ChevronDown, Settings, Sparkles, Undo2, Redo2 } from "lucide-react";
+import { Monitor, Tablet, Smartphone, Play, Upload, History, Grid2x2, Trash2, Copy, ArrowLeft, ArrowRight, Plus, Gauge, BarChart3, Table2, Kanban, Activity, Heading, Text, Minus, FormInput, MousePointerClick, FileText, Search, CalendarDays, LayoutGrid, Target, ListFilter, ChevronUp, ChevronDown, Settings, Sparkles, Undo2, Redo2, Palette } from "lucide-react";
 import { defaultProps, newId, PALETTE, slugify, type AppConfig, type Component, type ComponentType, type Page } from "@/lib/apps/types";
 import type { ComponentData } from "@/server/apps/data";
 import { cloneAppAction, diffAppAction, exportPackageAction, listVersionsAction, previewDataAction, requestPublishAction, rollbackAppAction, sampleRecordsAction, saveAsTemplateAction, saveDraftAction, stageAppAction, updateAppMetaAction } from "@/app/apps-actions";
@@ -13,6 +13,8 @@ import { ComponentInspector, PageInspector, type Meta } from "./inspector";
 import { alertDialog, confirmDialog, promptDialog } from "@/components/ui/dialogs";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { ArchitectPanel } from "./architect-panel";
+import { ThemeDialog } from "./theme-dialog";
+import { themeStyle } from "@/lib/apps/expressions";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 
 const TILE_ICONS: Record<string, React.ComponentType<{ size?: number }>> = { gauge: Gauge, chart: BarChart3, table: Table2, kanban: Kanban, activity: Activity, heading: Heading, text: Text, divider: Minus, form: FormInput, button: MousePointerClick, record: FileText, calendar: CalendarDays, gallery: LayoutGrid, progress: Target, filter: ListFilter };
@@ -33,7 +35,7 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
   const [sample, setSample] = useState<Record<string, string>>({});
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const [dialog, setDialog] = useState<null | "publish" | "versions" | "architect">(null);
+  const [dialog, setDialog] = useState<null | "publish" | "versions" | "architect" | "theme">(null);
   const [toast, setToast] = useState("");
   const first = useRef(true);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -174,6 +176,7 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
         <a href={`/a/${app.slug}/${page?.kind === "detail" && rc.recordId ? `${page.slug}/${rc.recordId}` : page?.slug ?? ""}?preview=1`} target="_blank" rel="noopener" className="ap-outline-btn" style={{ borderColor: "var(--color-border)", color: "inherit" }}><Play size={14} />Preview</a>
         <button type="button" className="p-tbtn" aria-label="Undo" title="Undo (Ctrl/⌘+Z)" disabled={!hist.current.past.length} onClick={undo}><Undo2 size={15} /></button>
         <button type="button" className="p-tbtn" aria-label="Redo" title="Redo (Ctrl/⌘+Shift+Z)" disabled={!hist.current.future.length} onClick={redo}><Redo2 size={15} /></button>
+        <Button label="Theme" icon={<Palette size={15} />} onClick={() => setDialog("theme")} />
         <Button label="AI changes" icon={<Sparkles size={15} />} onClick={() => setDialog("architect")} />
         <DropdownMenu menuWidth={220} items={[
           { label: "Export package (.json)", onClick: async () => { const r = await exportPackageAction(app.id); if (!r.ok) return notify(r.error); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" })); a.download = `${app.slug}.bangon.json`; a.click(); } },
@@ -235,7 +238,7 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
               <select aria-label="Sample record" className="bd-input" style={{ width: 260 }} value={sample[page.id] ?? ""} onChange={(e) => setSample((s) => ({ ...s, [page.id]: e.target.value }))}>{(samples[page.tableId ?? ""] ?? []).map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}</select>
             </div>
           )}
-          <div className="bd-canvas" ref={canvasRef} style={{ maxWidth: width }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropAt(e)}>
+          <div className="bd-canvas" ref={canvasRef} style={{ maxWidth: width, ...(themeStyle(config.theme) as React.CSSProperties) }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropAt(e)}>
             <div className="ap-page-head"><h1 style={{ fontSize: device === "mobile" ? 22 : 28 }}>{page?.heading || page?.title}</h1>{page?.subtitle && <p>{page.subtitle}</p>}</div>
             {page && <div className={device === "mobile" ? "bd-force-mobile" : device === "tablet" ? "bd-force-tablet" : undefined}>
               <PageGrid page={page} data={data} rc={rc} wrap={(c, node) => (
@@ -274,6 +277,7 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
       </div>
       {dialog === "publish" && <PublishDialog appId={app.id} onClose={() => setDialog(null)} onDone={(v, pending) => { setDialog(null); notify(v ? `Published v${v}. App mode now shows this version.` : `v${pending} is waiting for an owner's approval. Production is unchanged until then.`); }} />}
       {dialog === "versions" && <VersionsDialog appId={app.id} onClose={() => setDialog(null)} />}
+      {dialog === "theme" && <ThemeDialog config={config} onChange={(c) => setConfig(c)} onClose={() => setDialog(null)} />}
       {dialog === "architect" && <ArchitectPanel appId={app.id} onClose={() => setDialog(null)} onChanged={() => location.reload()} />}
       {toast && <div role="status" style={{ position: "fixed", bottom: 20, left: "50%", transform: "translateX(-50%)", background: "var(--color-text-primary)", color: "var(--color-background-surface)", padding: "10px 16px", borderRadius: 8, zIndex: 100, fontSize: 13 }}>{toast}</div>}
     </div>

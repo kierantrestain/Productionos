@@ -1,3 +1,6 @@
+import { isVisible, renderTemplate, variableValues } from "@/lib/apps/expressions";
+import { baseAccess } from "@/server/platform/access";
+import { runView } from "@/server/platform/query";
 import { notFound } from "next/navigation";
 import { requirePageContext } from "@/server/auth/request";
 import { canSee, findPage, listApps, resolveRuntime, visiblePages, type Runtime } from "@/server/apps/apps";
@@ -24,7 +27,16 @@ export default async function AppRuntimePage({ params, searchParams }: { params:
     if (!recordId) notFound();
     try { await assertRecordInScope({ ctx, rt, page }, page.tableId!, recordId); } catch { notFound(); }
   }
-  const comps = page.components.filter((c) => canSee(rt.role, c.visibleTo));
+  // Variables (URL-persisted dynamic state), conditional visibility and {{ }} expressions.
+  const vars = variableValues(rt.config.variables, sp);
+  let recValues: Record<string, unknown> | undefined; let recFields: { id: string; name: string }[] | undefined;
+  if (page.kind === "detail" && recordId && page.components.some((c) => /\{\{/.test(`${c.props.title ?? ""}${c.props.text ?? ""}${c.props.subtitle ?? ""}`))) {
+    const access = await baseAccess(ctx, rt.app.baseId).catch(() => null);
+    if (access) { const v = await runView(ctx, access.role, page.tableId!, {}, { recordIds: [recordId] }); recValues = v.rows[0]?.values; recFields = v.fields.map((f) => ({ id: f.id, name: f.name })); }
+  }
+  const env = { fields: recFields, values: recValues, vars, user: ctx.name };
+  const comps = page.components.filter((c) => canSee(rt.role, c.visibleTo) && isVisible(c.visibleWhen, vars))
+    .map((c) => ["heading", "text"].includes(c.type) ? { ...c, props: { ...c.props, title: renderTemplate(c.props.title, env), subtitle: renderTemplate(c.props.subtitle, env), text: renderTemplate(c.props.text, env) } } : c);
   const data: Record<string, ComponentData> = {};
   await Promise.all(comps.map(async (c) => { data[c.id] = await componentData({ ctx, rt, page, recordId, pageFilters }, c); }));
   const myApps = (await listApps(ctx)).filter((a) => a.publishedVersionId).map((a) => ({ slug: a.slug, name: a.name }));
@@ -33,7 +45,7 @@ export default async function AppRuntimePage({ params, searchParams }: { params:
     <AppRuntimeShell app={{ id: rt.app.id, name: rt.app.name, slug: rt.app.slug, description: rt.app.description, audience: rt.app.audience, baseId: rt.app.baseId }} version={rt.versionLabel} preview={preview} canBuild={rt.canBuild}
       nav={pages.filter((p) => p.kind !== "detail" && !p.hidden).map((p) => ({ id: p.id, title: p.title, slug: p.slug, icon: p.icon, parentId: p.parentId }))}
       currentPageId={page.id} user={{ name: ctx.name, role: rt.role }} apps={myApps}
-      header={{ title: page.title, heading: page.heading, subtitle: page.subtitle }}>
+      header={{ title: page.title, heading: renderTemplate(page.heading, env), subtitle: renderTemplate(page.subtitle, env) }} theme={rt.config.theme}>
       <PageGrid page={{ ...page, components: comps }} data={data} rc={{ slug, pageId: page.id, preview, recordId, role: rt.role, pages: pages.map((p) => ({ id: p.id, slug: p.slug, kind: p.kind, tableId: p.tableId })) }} />
     </AppRuntimeShell>
   );

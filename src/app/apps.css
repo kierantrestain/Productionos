@@ -34,10 +34,10 @@
 .ap-scrim { display: none; }
 
 /* Grid of components */
-.ap-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.ap-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ap-gap, 18px); align-items: start; }
 .ap-cell { grid-column: span var(--w, 12); min-width: 0; }
 .ap-empty { padding: 40px; text-align: center; color: var(--color-text-secondary); border: 2px dashed var(--color-border); border-radius: 12px; }
-.ap-card { background: var(--color-background-card); border: 1px solid var(--color-border); border-radius: 14px; padding: 18px 20px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04); min-width: 0; }
+.ap-card { background: var(--color-background-card); border: 1px solid var(--color-border); border-radius: var(--ap-radius, 14px); padding: 18px 20px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04); min-width: 0; }
 .ap-card + .ap-card { margin-top: 0; }
 .ap-card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .ap-card-h h3 { margin: 0; font-size: 17px; font-weight: 700; }

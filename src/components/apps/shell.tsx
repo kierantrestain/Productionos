@@ -7,6 +7,7 @@ import { LayoutDashboard, Users, Filter, Briefcase, FileText, Folder, CheckSquar
 import { logoutAction } from "@/app/actions";
 import { CommandPalette, openCommandPalette } from "@/components/hub/command-palette";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { themeStyle, type AppTheme } from "@/lib/apps/expressions";
 import { Assistant } from "@/components/hub/assistant";
 
 export const PAGE_ICONS: Record<string, React.ComponentType<{ size?: number; strokeWidth?: number }>> = {
@@ -18,10 +19,10 @@ export const PAGE_ICON_NAMES = Object.keys(PAGE_ICONS);
 
 type NavItem = { id: string; title: string; slug: string; icon?: string; parentId?: string };
 
-export function AppRuntimeShell({ app, version, preview, canBuild, nav, currentPageId, user, apps, header, children }: {
+export function AppRuntimeShell({ app, version, preview, canBuild, nav, currentPageId, user, apps, header, children, theme }: {
   app: { id: string; name: string; slug: string; description: string | null; audience: string; baseId?: string }; version: string; preview: boolean; canBuild: boolean;
   nav: NavItem[]; currentPageId: string; user: { name: string; role: string }; apps: { slug: string; name: string }[];
-  header: { title: string; heading?: string; subtitle?: string }; children: React.ReactNode;
+  header: { title: string; heading?: string; subtitle?: string }; children: React.ReactNode; theme?: AppTheme;
 }) {
   const [open, setOpen] = useState(false);
   const q = preview ? "?preview=1" : "";
@@ -39,11 +40,11 @@ export function AppRuntimeShell({ app, version, preview, canBuild, nav, currentP
     );
   };
   return (
-    <div className="ap-root">
+    <div className="ap-root" style={themeStyle(theme) as React.CSSProperties}>
       {preview && <div className="ap-preview-bar" role="status"><Eye size={15} /> Previewing the unpublished draft. <Link href={`/builder/${app.id}`}>Back to builder</Link></div>}
       <div className="ap-frame">
         <aside className={`ap-side ${open ? "open" : ""}`} aria-label="App navigation">
-          <div className="ap-brand"><span className="ap-logo" aria-hidden><Grid2x2 size={18} /></span><span>Bang On OS</span><button type="button" className="ap-icon-btn ap-only-mobile" aria-label="Close menu" onClick={() => setOpen(false)}><X size={18} /></button></div>
+          <div className="ap-brand">{theme?.logoUrl ? <img src={theme.logoUrl} alt="" className="ap-logo" style={{ objectFit: "contain", background: "transparent" }} referrerPolicy="no-referrer" /> : <span className="ap-logo" aria-hidden><Grid2x2 size={18} /></span>}<span>{theme?.logoUrl ? app.name : "Bang On OS"}</span><button type="button" className="ap-icon-btn ap-only-mobile" aria-label="Close menu" onClick={() => setOpen(false)}><X size={18} /></button></div>
           <div className="ap-appcard"><span className="ap-appcard-ic" aria-hidden><LayoutDashboard size={16} /></span><span className="ap-strong" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{app.name}</span><span className="ap-badge">{app.audience === "portal" ? "Portal" : version}</span></div>
           <nav className="ap-nav" aria-label="App pages">{top.map((n) => <Item key={n.id} n={n} depth={0} />)}</nav>
           {canBuild && (

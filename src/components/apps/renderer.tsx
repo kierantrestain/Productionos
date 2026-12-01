@@ -429,6 +429,13 @@ function ButtonComp({ comp, rc }: { comp: Component; rc: RuntimeInfo }) {
         clickAction={async () => {
           if (p.action?.confirm && !(await confirmDialog(p.action.confirm))) return;
           setMsg("");
+          if (p.action?.kind === "set_variable" && p.action.variable) {
+            // Dynamic state lives in the URL so it survives refresh and can be shared.
+            const u = new URL(window.location.href);
+            if (p.action.value) u.searchParams.set(`v_${p.action.variable}`, p.action.value); else u.searchParams.delete(`v_${p.action.variable}`);
+            if (!rc.design) router.push(`${u.pathname}${u.search}`);
+            return;
+          }
           const r = await appButtonAction(rc.slug, rc.pageId, comp.id, rc.recordId, rc.preview);
           if (!r.ok) { setMsg(r.error); return; }
           if ("navigate" in r.data && r.data.navigate) router.push(`/a/${rc.slug}/${r.data.navigate}${rc.preview ? "?preview=1" : ""}`);

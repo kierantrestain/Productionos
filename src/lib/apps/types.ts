@@ -6,6 +6,7 @@
 export type Role = "owner" | "creator" | "editor" | "commenter" | "reader" | "portal";
 export const APP_ROLES: Role[] = ["owner", "creator", "editor", "commenter", "reader", "portal"];
 
+import { sanitizeTheme, sanitizeVariables } from "./expressions";
 export type CondLeaf = { fieldId: string; op: string; value?: unknown };
 export type Cond = { fieldId: string; op: string; value?: unknown } | { conjunction: "and" | "or"; conditions: Cond[]; fieldId?: undefined; op?: undefined; value?: undefined };
 export type Filter = { conjunction: "and" | "or"; conditions: Cond[] };
@@ -24,7 +25,9 @@ export interface DataBinding {
 export type ComponentType = "heading" | "text" | "kpi" | "chart" | "table" | "kanban" | "activity" | "record" | "form" | "button" | "divider" | "calendar" | "gallery" | "progress" | "filter";
 
 export interface ButtonAction {
-  kind: "navigate" | "create_record" | "update_record" | "run_automation" | "open_url";
+  kind: "navigate" | "create_record" | "update_record" | "run_automation" | "open_url" | "set_variable";
+  /** set_variable: which variable and the value to set (may use {{ }} expressions). */
+  variable?: string; value?: string;
   pageId?: string; tableId?: string; values?: Record<string, unknown>; automationId?: string; url?: string; confirm?: string;
 }
 
@@ -33,6 +36,8 @@ export interface Component {
   type: ComponentType;
   w: number;                 // grid columns on desktop, 1–12
   visibleTo?: Role[];        // empty/undefined = everyone who can open the page
+  /** Show only when an app variable matches (dynamic state). */
+  visibleWhen?: import("./expressions").VisibleWhen;
   props: {
     title?: string; subtitle?: string; text?: string; icon?: string;
     data?: DataBinding;
@@ -69,6 +74,10 @@ export interface AppConfig {
   /** Portal apps: the visitor's scope = rows of `tableId` whose `emailFieldId` equals their sign-in email. */
   portal?: { tableId: string; emailFieldId: string };
   accent?: string;
+  /** Theme controls (accent, logo, typography, density, radius). */
+  theme?: import("./expressions").AppTheme;
+  /** App variables (dynamic state set by buttons, persisted in the URL). */
+  variables?: import("./expressions").AppVariable[];
 }
 
 /** Palette metadata used by the builder. */
@@ -124,5 +133,7 @@ export function validateAppConfig(c: AppConfig): AppConfig {
     }
   }
   if (c.homePageId && !ids.has(c.homePageId)) c.homePageId = c.pages.find((p) => p.kind !== "detail")?.id;
+  c.theme = sanitizeTheme(c.theme);
+  c.variables = sanitizeVariables(c.variables);
   return c;
 }
