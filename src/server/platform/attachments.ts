@@ -28,6 +28,8 @@ async function context(ctx: Ctx, recordId: string, fieldId: string) {
   const [rec] = await db.select().from(baseRecords).where(and(eq(baseRecords.id, recordId), eq(baseRecords.orgId, ctx.orgId), isNull(baseRecords.deletedAt))).limit(1);
   if (!rec) throw notFound("Record not found.");
   const { table, access } = await tableContext(ctx, rec.tableId);
+  const { assertRecordAllowed } = await import("./record-policy");
+  await assertRecordAllowed(ctx, access.role, table.permissions, rec, "read");
   const [f] = await db.select().from(baseFields).where(and(eq(baseFields.id, fieldId), eq(baseFields.tableId, rec.tableId), isNull(baseFields.archivedAt))).limit(1);
   if (!f || f.type !== "attachment") throw notFound("Attachment field not found.");
   const lite = asLite(f);

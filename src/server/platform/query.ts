@@ -11,6 +11,7 @@ import { evaluate, parse, references, type Ast } from "@/lib/platform/formula";
 import type { Ctx } from "../auth/context";
 import { fieldVisible } from "./access";
 import { notFound } from "../errors";
+import { policyApplies, policySql, sharedIds, visibleUnderPolicy } from "./record-policy";
 
 type Rec = typeof baseRecords.$inferSelect;
 interface TableState { table: typeof baseTables.$inferSelect; fields: FieldDefLite[]; records: Rec[]; byId: Map<string, Rec>; values?: Map<string, Record<string, unknown>> }
@@ -19,7 +20,8 @@ export class Computer {
   private tables = new Map<string, TableState>();
   private computing = new Set<string>();
   private userNames?: Map<string, string>;
-  constructor(private ctx: Ctx, private now = new Date()) {}
+  /** The caller's role on this base: drives record-level policies for every table loaded (incl. linked tables). */
+  constructor(private ctx: Ctx, private now = new Date(), private role?: string) {}
   /** Load only these records of a table (the rest of the table is never read). Set before compute(). */
   private only = new Map<string, string[]>();
   restrict(tableId: string, ids: string[]) { this.only.set(tableId, ids); }
@@ -49,7 +51,17 @@ export class Computer {
     const fields = (await db.select().from(baseFields).where(and(eq(baseFields.tableId, tableId), isNull(baseFields.archivedAt))).orderBy(asc(baseFields.sortOrder), asc(baseFields.createdAt)))
       .map((f) => ({ id: f.id, name: f.name, type: f.type as FieldType, options: f.options as FieldOptions, description: f.description, permissions: f.permissions }));
     const only = this.only.get(tableId);
-    const records = only && !only.length ? [] : await db.select().from(baseRecords).where(and(eq(baseRecords.tableId, tableId), isNull(baseRecords.deletedAt), ...(only ? [inArray(baseRecords.id, only.filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 5000))] : []))).orderBy(asc(baseRecords.sortOrder), asc(baseRecords.autonumber));
+    let records = only && !only.length ? [] : await db.select().from(baseRecords).where(and(eq(baseRecords.tableId, tableId), isNull(baseRecords.deletedAt), ...(only ? [inArray(baseRecords.id, only.filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 5000))] : []))).orderBy(asc(baseRecords.sortOrder), asc(baseRecords.autonumber));
+    // Record-level policy: hidden records don't exist for this caller — not in views, links, lookups, rollups or counts.
+    const policy = table.permissions?.records;
+    if (policy && policy.mode !== "all") {
+      const role = this.role ?? (await import("./access").then((m) => m.baseAccess(this.ctx, table.baseId))).role;
+      this.role ??= role;
+      if (policyApplies(policy, role)) {
+        const shares = await sharedIds(this.ctx, records.map((r) => r.id));
+        records = records.filter((r) => visibleUnderPolicy(this.ctx, policy, r, shares));
+      }
+    }
     const st: TableState = { table, fields, records, byId: new Map(records.map((r) => [r.id, r])) };
     this.tables.set(tableId, st);
     return st;
@@ -211,11 +223,16 @@ function compare(f: FieldDefLite, a: unknown, b: unknown, ta: () => string, tb: 
   return COLLATOR.compare(ta(), tb());
 }
 
+export type FilterCondition = { fieldId: string; op: string; value?: unknown };
+export type FilterGroup = { conjunction: "and" | "or"; conditions: FilterNode[] };
+export type FilterNode = FilterCondition | FilterGroup;
+export const isGroup = (n: FilterNode): n is FilterGroup => Array.isArray((n as FilterGroup).conditions);
+
 export interface ViewRow { id: string; values: Record<string, unknown>; color: string | null; autonumber: number; createdAt: string; updatedAt: string }
 
 /** Compute a table and apply a view. Fields hidden from the caller's role are removed from output. */
 export async function runView(ctx: Ctx, role: string, tableId: string, config: ViewConfig, opts: { search?: string; recordIds?: string[]; limit?: number; offset?: number } = {}) {
-  const comp = new Computer(ctx);
+  const comp = new Computer(ctx, new Date(), role);
   // Capacity: never load a whole table when the caller only needs some of it.
   const meta = await tableMeta(ctx, tableId);
   const selfLink = !!meta && meta.fields.some((f) => f.type === "link" && f.options.linkedTableId === tableId);
@@ -236,12 +253,20 @@ export async function runView(ctx: Ctx, role: string, tableId: string, config: V
   const memo = new Map<string, string>();
   const textOf = (f: FieldDefLite, r: Rec) => { const k = `${r.id}\u0000${f.id}`; let t = memo.get(k); if (t === undefined) { t = text(f, vals(r)[f.id]); memo.set(k, t); } return t; };
   const TEXT_OPS = new Set(["contains", "doesNotContain", "is", "isNot"]);
-  const conds = plan ? [] : (config.filters?.conditions ?? []).filter((c) => st.fields.some((f) => f.id === c.fieldId));
-  if (conds.length) {
+  if (!plan && config.filters?.conditions?.length) {
     const now = new Date();
     const byId = new Map(st.fields.map((f) => [f.id, f]));
-    const test = (r: Rec) => conds.map((c) => { const f = byId.get(c.fieldId)!; const v = vals(r)[f.id]; return matches(f, v, c.op, c.value, TEXT_OPS.has(c.op) ? textOf(f, r) : "", now); });
-    rows = rows.filter((r) => (config.filters!.conjunction === "or" ? test(r).some(Boolean) : test(r).every(Boolean)));
+    // Nested groups: a node is either a condition or { conjunction, conditions }. Unknown fields are ignored.
+    const testNode = (r: Rec, node: FilterNode): boolean | null => {
+      if (isGroup(node)) {
+        const results = node.conditions.map((c) => testNode(r, c)).filter((x): x is boolean => x !== null);
+        if (!results.length) return null;
+        return node.conjunction === "or" ? results.some(Boolean) : results.every(Boolean);
+      }
+      const f = byId.get(node.fieldId); if (!f) return null;
+      return matches(f, vals(r)[f.id], node.op, node.value, TEXT_OPS.has(node.op) ? textOf(f, r) : "", now);
+    };
+    rows = rows.filter((r) => testNode(r, config.filters as FilterNode) !== false);
   }
   if (!plan && opts.search?.trim()) {
     const q = opts.search.trim().toLowerCase();
@@ -388,18 +413,29 @@ async function searchSql(meta: Meta, q: string, role: string, ctx: Ctx): Promise
   return ors.length ? sql`(${sql.join(ors, sql` OR `)})` : sql`false`;
 }
 
+/** Recursive SQL for (nested) filter groups. undefined = no filter; null = an operator the fast path can't express. */
+function filterSql(node: FilterNode | undefined, byId: Map<string, FieldDefLite>, now: Date): SQL | undefined | null {
+  if (!node) return undefined;
+  if (isGroup(node)) {
+    const parts: SQL[] = [];
+    for (const c of node.conditions ?? []) { const q = filterSql(c, byId, now); if (q === null) return null; if (q) parts.push(q); }
+    if (!parts.length) return undefined;
+    return node.conjunction === "or" ? sql`(${sql.join(parts, sql` OR `)})` : sql`(${sql.join(parts, sql` AND `)})`;
+  }
+  const f = byId.get(node.fieldId); if (!f) return undefined;
+  return condSql(f, node.op, node.value, now);
+}
+
 async function sqlPlan(meta: Meta, config: ViewConfig, opts: { search?: string; limit?: number; offset?: number }, role: string, ctx: Ctx): Promise<SqlPlan | null> {
   const total = await countRecords(meta.table.id);
   if (total < FAST_MIN_ROWS()) return null;
   const byId = new Map(meta.fields.map((f) => [f.id, f]));
   const now = new Date();
-  const parts: SQL[] = [];
-  for (const c of config.filters?.conditions ?? []) {
-    const f = byId.get(c.fieldId); if (!f) continue;
-    const q = condSql(f, c.op, c.value, now); if (!q) return null;
-    parts.push(q);
-  }
-  let where = parts.length ? (config.filters?.conjunction === "or" ? sql`(${sql.join(parts, sql` OR `)})` : sql`(${sql.join(parts, sql` AND `)})`) : undefined;
+  const fw = filterSql(config.filters as FilterNode | undefined, byId, now);
+  if (fw === null) return null;
+  let where: SQL | undefined = fw;
+  const policy = meta.table.permissions?.records;
+  if (policyApplies(policy, role)) where = where ? sql`(${where} AND ${policySql(ctx, policy)})` : policySql(ctx, policy);
   if (opts.search?.trim()) { const sq = await searchSql(meta, opts.search.trim().slice(0, 200), role, ctx); where = where ? sql`(${where} AND ${sq})` : sq; }
   const order: SQL[] = [];
   for (const s of [...(config.groups ?? []), ...(config.sorts ?? [])]) {
@@ -427,7 +463,9 @@ function presentForClient(f: FieldDefLite, v: unknown, comp: Computer, names: Ma
 
 /** Records of a table for a link picker, with titles, filtered by text. */
 export async function searchTitles(ctx: Ctx, tableId: string, q: string, limit = 50) {
-  const comp = new Computer(ctx);
+  const { tableContext } = await import("./schema");
+  const { access } = await tableContext(ctx, tableId);
+  const comp = new Computer(ctx, new Date(), access.role);
   const st = await comp.compute(tableId);
   const term = q.trim().toLowerCase();
   return st.records.map((r) => ({ id: r.id, title: comp.titleSync(tableId, r.id) })).filter((r) => !term || r.title.toLowerCase().includes(term)).slice(0, limit);
@@ -453,9 +491,11 @@ export async function aggregateLarge(ctx: Ctx, role: string, tableId: string, co
   if (agg !== "count" && (!vf || !NUM_T.has(vf.type) || !fieldVisible(role, vf))) return null;
   const g = spec.groupFieldId ? byId.get(spec.groupFieldId) : undefined;
   if (spec.groupFieldId && (!g || g.type !== "singleSelect" || !fieldVisible(role, g))) return null;
-  const now = new Date(); const parts: SQL[] = [];
-  for (const c of config.filters?.conditions ?? []) { const f = byId.get(c.fieldId); if (!f) continue; const q = condSql(f, c.op, c.value, now); if (!q) return null; parts.push(q); }
-  const where = and(eq(baseRecords.tableId, tableId), isNull(baseRecords.deletedAt), ...(parts.length ? [config.filters?.conjunction === "or" ? sql`(${sql.join(parts, sql` OR `)})` : sql`(${sql.join(parts, sql` AND `)})`] : []));
+  const now = new Date();
+  const fw = filterSql(config.filters as FilterNode | undefined, byId, now);
+  if (fw === null) return null;
+  const policy = meta.table.permissions?.records;
+  const where = and(eq(baseRecords.tableId, tableId), isNull(baseRecords.deletedAt), ...(fw ? [fw] : []), ...(policyApplies(policy, role) ? [policySql(ctx, policy)] : []));
   const ne = vf ? numExpr(vf.id) : sql`NULL::numeric`;
   const cols = { n: sql<number>`count(*)::int`, nn: sql<number>`count(${ne})::int`, sum: sql<string | null>`sum(${ne})`, avg: sql<string | null>`avg(${ne})`, min: sql<string | null>`min(${ne})`, max: sql<string | null>`max(${ne})` };
   const pick = (r: { n: number; nn: number; sum: string | null; avg: string | null; min: string | null; max: string | null }) => {

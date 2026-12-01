@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type DbOrTx } from "@/db";
-import { baseFields, baseMembers, baseRecords, baseTables, baseViews, bases, type ViewConfig } from "@/db/schema";
+import { baseFields, baseMembers, baseRecords, baseTables, baseViews, bases, type TablePermissions, type ViewConfig } from "@/db/schema";
 import { COLORS, FIELD_TYPES, coerceValue, displayValue, isComputed, newChoiceId, type FieldDefLite, type FieldOptions, type FieldType, type SelectChoice } from "@/lib/platform/fields";
 import { FormulaError, parse, references, toStored } from "@/lib/platform/formula";
 import type { Ctx } from "../auth/context";
@@ -117,12 +117,24 @@ export async function createTable(ctx: Ctx, baseId: string, name: string) {
   });
 }
 
-export async function updateTable(ctx: Ctx, tableId: string, patch: { name?: string; description?: string | null; permissions?: { create?: string; edit?: string; delete?: string }; primaryFieldId?: string }) {
+export async function updateTable(ctx: Ctx, tableId: string, patch: { name?: string; description?: string | null; permissions?: TablePermissions; primaryFieldId?: string }) {
   const { table, access } = await tableContext(ctx, tableId); requireRole(access, "creator", "change this table");
   const set: Record<string, unknown> = { updatedAt: now() };
   if (patch.name !== undefined) { if (!patch.name.trim()) throw invalid("Name the table."); set.name = patch.name.trim().slice(0, 120); }
   if (patch.description !== undefined) set.description = patch.description;
-  if (patch.permissions) { for (const v of Object.values(patch.permissions)) if (v && !rank(v)) throw invalid("Unknown role"); set.permissions = patch.permissions; }
+  if (patch.permissions) {
+    const { records, ...roles } = patch.permissions as TablePermissions;
+    for (const v of Object.values(roles)) if (v && !rank(v)) throw invalid("Unknown role");
+    if (records) {
+      if (!["all", "own", "own_or_assigned"].includes(records.mode)) throw invalid("Unknown record access mode.");
+      if (records.appliesBelow && !rank(records.appliesBelow)) throw invalid("Unknown role");
+      if (records.mode === "own_or_assigned") {
+        const [f] = await db.select().from(baseFields).where(and(eq(baseFields.id, records.assigneeFieldId ?? ""), eq(baseFields.tableId, tableId), isNull(baseFields.archivedAt))).limit(1);
+        if (!f || f.type !== "user") throw invalid("Choose a person field for assignment.");
+      }
+    }
+    set.permissions = { ...roles, ...(records ? { records: { mode: records.mode, assigneeFieldId: records.mode === "own_or_assigned" ? records.assigneeFieldId : undefined, appliesBelow: records.appliesBelow ?? "creator" } } : {}) };
+  }
   if (patch.primaryFieldId) {
     const [f] = await db.select().from(baseFields).where(and(eq(baseFields.id, patch.primaryFieldId), eq(baseFields.tableId, tableId))).limit(1);
     if (!f || ["link", "attachment", "button", "checkbox"].includes(f.type)) throw invalid("That field can't be the primary field.");
@@ -151,6 +163,13 @@ export function normaliseOptions(type: FieldType, o: FieldOptions): FieldOptions
     const seen = new Set<string>();
     out.choices = (o.choices ?? []).filter((c) => c && String(c.name ?? "").trim()).map((c, i) => ({ id: c.id || newChoiceId(), name: String(c.name).trim().slice(0, 100), color: (COLORS.includes(c.color) ? c.color : COLORS[i % COLORS.length]) as SelectChoice["color"] }))
       .filter((c) => !seen.has(c.name) && !!seen.add(c.name));
+  }
+  // Constraints: sanitise shapes (enforcement happens on every write in records.ts).
+  out.required = o.required ? true : undefined; out.unique = o.unique ? true : undefined;
+  if (o.validation) {
+    const v = o.validation; const num = (x: unknown) => (x === undefined || x === null || x === "" ? undefined : Number.isFinite(Number(x)) ? Number(x) : undefined);
+    if (v.pattern) { try { new RegExp(v.pattern); } catch { throw invalid("The validation pattern isn't a valid regular expression."); } if (v.pattern.length > 300) throw invalid("Keep validation patterns under 300 characters."); }
+    out.validation = { min: num(v.min), max: num(v.max), minLength: num(v.minLength), maxLength: num(v.maxLength), pattern: v.pattern || undefined, message: v.message?.slice(0, 200) || undefined };
   }
   if (type === "aiText") { out.aiMode = o.aiMode === "analyze" || o.aiMode === "research" ? o.aiMode : "text"; if (out.aiMode !== "analyze") delete out.sourceFieldId; }
   if (type === "rating") out.max = Math.min(Math.max(o.max ?? 5, 1), 10);
@@ -256,6 +275,16 @@ export async function updateField(ctx: Ctx, fieldId: string, patch: { name?: str
         opts = { ...opts, linkedTableId: c.linkedTableId, inverseFieldId: c.inverseFieldId };
       }
       opts = await validateComputed(tx, cur.tableId, newType, opts, fieldId);
+      // Turning on uniqueness/required must not leave existing data in violation.
+      const before = cur.options as FieldOptions;
+      if (opts.unique && !before.unique && !isComputed(newType)) {
+        const [d] = await tx.execute(sql`select data -> ${fieldId} as v, count(*)::int as n from base_records where table_id = ${cur.tableId}::uuid and deleted_at is null and data -> ${fieldId} is not null and data ->> ${fieldId} <> '' group by 1 having count(*) > 1 limit 1`) as unknown as { v: unknown; n: number }[];
+        if (d) throw invalid(`Can't make “${cur.name}” unique: ${d.n} records share the value ${JSON.stringify(d.v)}. Fix the duplicates first.`);
+      }
+      if (opts.required && !before.required && !isComputed(newType) && newType !== "checkbox") {
+        const [{ n }] = await tx.execute(sql`select count(*)::int as n from base_records where table_id = ${cur.tableId}::uuid and deleted_at is null and (data -> ${fieldId} is null or data ->> ${fieldId} = '' or data -> ${fieldId} = '[]'::jsonb)`) as unknown as { n: number }[];
+        if (n > 0) throw invalid(`Can't make “${cur.name}” required: ${n} record${n === 1 ? " is" : "s are"} empty. Fill them in or set a default first.`);
+      }
       set.options = opts; set.type = newType;
       // Convert stored values when the type changes or select choices are removed.
       if (!isComputed(newType)) {

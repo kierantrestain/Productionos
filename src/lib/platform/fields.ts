@@ -33,6 +33,11 @@ export interface FieldOptions {
   prompt?: string;                        // aiText: prompt template with {Field} refs
   aiMode?: "text" | "analyze" | "research"; // aiText: plain text, read attachments (vision), or research the web
   sourceFieldId?: string;                 // aiText analyze: the attachment field to read
+  // Constraints (enforced server-side on every create/update, including API, MCP, forms and automations)
+  required?: boolean;
+  unique?: boolean;
+  defaultValue?: unknown;
+  validation?: { min?: number; max?: number; minLength?: number; maxLength?: number; pattern?: string; message?: string };
   label?: string; url?: string;           // button
   action?: "open_url" | "update_record" | "run_automation"; values?: Record<string, unknown>; automationId?: string; // button
 }

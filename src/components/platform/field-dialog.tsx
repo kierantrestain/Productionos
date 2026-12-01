@@ -158,6 +158,33 @@ export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initi
       <label style={lbl} htmlFor="fd-desc">Description</label>
       <input id="fd-desc" style={inp} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Help collaborators fill this in" />
 
+      {data.can.schema && !["lookup", "rollup", "count", "formula", "autonumber", "createdTime", "lastModifiedTime", "createdBy", "lastModifiedBy", "button", "aiText"].includes(type) && (
+        <details style={{ marginTop: 14 }} open={!!(o.required || o.unique || o.validation || o.defaultValue !== undefined)}>
+          <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Rules</summary>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 8 }}>
+            {type !== "checkbox" && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={!!o.required} onChange={(e) => setO({ ...o, required: e.target.checked || undefined })} />Required</label>}
+            {!["checkbox", "attachment", "link", "multipleSelects", "user"].includes(type) && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={!!o.unique} onChange={(e) => setO({ ...o, unique: e.target.checked || undefined })} />Unique (no two records share a value)</label>}
+          </div>
+          {["singleLineText", "longText", "email", "url", "phoneNumber", "number", "currency", "percent", "rating", "checkbox", "date"].includes(type) && (
+            <><label style={lbl} htmlFor="fd-def">Default value for new records</label>
+            <input id="fd-def" style={inp} value={o.defaultValue === undefined ? "" : String(o.defaultValue)} placeholder="Leave blank for none" onChange={(e) => setO({ ...o, defaultValue: e.target.value === "" ? undefined : ["number", "currency", "percent", "rating"].includes(type) ? Number(e.target.value) : type === "checkbox" ? e.target.value === "true" : e.target.value })} /></>
+          )}
+          {["number", "currency", "percent", "rating"].includes(type) && (
+            <div style={{ display: "flex", gap: 10 }}>
+              <div style={{ flex: 1 }}><label style={lbl} htmlFor="fd-min">Minimum</label><input id="fd-min" type="number" style={inp} value={o.validation?.min ?? ""} onChange={(e) => setO({ ...o, validation: { ...o.validation, min: e.target.value === "" ? undefined : Number(e.target.value) } })} /></div>
+              <div style={{ flex: 1 }}><label style={lbl} htmlFor="fd-max">Maximum</label><input id="fd-max" type="number" style={inp} value={o.validation?.max ?? ""} onChange={(e) => setO({ ...o, validation: { ...o.validation, max: e.target.value === "" ? undefined : Number(e.target.value) } })} /></div>
+            </div>
+          )}
+          {["singleLineText", "longText", "email", "url", "phoneNumber"].includes(type) && (
+            <div style={{ display: "flex", gap: 10 }}>
+              <div style={{ flex: 1 }}><label style={lbl} htmlFor="fd-maxl">Max length</label><input id="fd-maxl" type="number" min={1} style={inp} value={o.validation?.maxLength ?? ""} onChange={(e) => setO({ ...o, validation: { ...o.validation, maxLength: e.target.value === "" ? undefined : Number(e.target.value) } })} /></div>
+              <div style={{ flex: 2 }}><label style={lbl} htmlFor="fd-pat">Pattern (regular expression)</label><input id="fd-pat" style={inp} value={o.validation?.pattern ?? ""} placeholder="e.g. ^INV-\d{4}$" onChange={(e) => setO({ ...o, validation: { ...o.validation, pattern: e.target.value || undefined } })} /></div>
+            </div>
+          )}
+          {o.validation && <><label style={lbl} htmlFor="fd-vmsg">Message when a value breaks the rule</label><input id="fd-vmsg" style={inp} value={o.validation.message ?? ""} onChange={(e) => setO({ ...o, validation: { ...o.validation, message: e.target.value || undefined } })} /></>}
+          <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 6 }}>Rules are checked on the server for every change — grid, forms, apps, API, MCP and automations. Turning on Required or Unique is refused while existing records break it.</p>
+        </details>
+      )}
       {data.can.schema && (
         <details style={{ marginTop: 14 }}>
           <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Field permissions</summary>

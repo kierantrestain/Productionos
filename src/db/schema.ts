@@ -355,7 +355,11 @@ export const baseMembers = pgTable("base_members", {
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.baseId, t.userId] })]);
 
-export interface TablePermissions { create?: string; edit?: string; delete?: string }
+export interface TablePermissions {
+  create?: string; edit?: string; delete?: string;
+  /** Record-level access policy for people below `appliesBelow` (default creator). */
+  records?: { mode: "all" | "own" | "own_or_assigned"; assigneeFieldId?: string; appliesBelow?: string };
+}
 export const baseTables = pgTable("base_tables", {
   ...common(),
   baseId: uuid("base_id").notNull().references(() => bases.id, { onDelete: "cascade" }),
@@ -399,8 +403,10 @@ export const baseRecords = pgTable("base_records", {
   sourceRef: text("source_ref"),
 }, (t) => [index("base_records_table").on(t.tableId, t.deletedAt), uniqueIndex("base_records_source").on(t.tableId, t.sourceRef)]);
 
+export type FilterEntry = { fieldId: string; op: string; value?: unknown } | { conjunction: "and" | "or"; conditions: FilterEntry[]; fieldId?: undefined };
 export interface ViewConfig {
-  filters?: { conjunction: "and" | "or"; conditions: { fieldId: string; op: string; value?: unknown }[] };
+  /** Filters nest: each entry is a condition or a group { conjunction, conditions }. */
+  filters?: { conjunction: "and" | "or"; conditions: FilterEntry[] };
   sorts?: { fieldId: string; dir: "asc" | "desc" }[];
   groups?: { fieldId: string; dir: "asc" | "desc" }[];
   hidden?: string[];
@@ -709,3 +715,14 @@ export const oauthCodes = pgTable("oauth_codes", {
   usedAt: ts("used_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
+
+/** Explicit record sharing for tables with a record-level access policy. */
+export const recordShares = pgTable("record_shares", {
+  id: id(),
+  orgId: uuid("org_id").notNull(),
+  recordId: uuid("record_id").notNull().references(() => baseRecords.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").notNull().default("reader"), // reader | editor
+  sharedBy: uuid("shared_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("record_shares_one").on(t.recordId, t.userId), index("record_shares_user").on(t.userId)]);

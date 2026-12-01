@@ -49,7 +49,7 @@ test.describe.serial("base platform", () => {
   test("commenter (free seat) can read but not edit", async ({ browser }) => {
     const c = await login(browser, "commenter");
     await c.goto(baseUrl);
-    await expect(c.locator(".p-head")).toContainText("commenter · free seat");
+    await expect(c.locator("header.p-head")).toContainText("commenter · free seat"); // not the loading skeleton
     await expect(c.getByLabel("Add field")).toHaveCount(0);
     await expect(c.locator(".g-addrow")).toHaveCount(0);
     await c.locator(".g-row").first().locator(".g-cell").first().dblclick();

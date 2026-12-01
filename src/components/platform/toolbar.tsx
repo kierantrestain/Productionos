@@ -9,7 +9,9 @@ import { aiFilterAction } from "@/app/platform-actions";
 import { FieldIcon, VIEW_ICONS } from "./icons";
 import type { ClientField, ClientView } from "./types";
 
-type Cond = { fieldId: string; op: string; value?: unknown };
+type Leaf = { fieldId: string; op: string; value?: unknown };
+type Cond = Leaf | { conjunction: "and" | "or"; conditions: Cond[]; fieldId?: undefined };
+const isGroupCond = (c: Cond): c is Extract<Cond, { conjunction: "and" | "or" }> => Array.isArray((c as { conditions?: unknown }).conditions);
 const DATE_T = ["date", "dateTime", "createdTime", "lastModifiedTime"];
 
 function Btn({ icon, label, on, tone }: { icon: React.ReactNode; label: string; on?: boolean; tone?: string }) {
@@ -37,14 +39,28 @@ export function ValueInput({ f, op, value, onChange }: { f: ClientField; op: str
   return <input aria-label="Value" style={{ ...sel, flex: 1 }} value={String(value ?? "")} placeholder={op.startsWith("isWithin") ? "days" : "Enter a value"} onChange={(e) => onChange(e.target.value)} />;
 }
 
-export function ConditionList({ fields, conds, onChange }: { fields: ClientField[]; conds: Cond[]; onChange: (c: Cond[]) => void }) {
+/** Condition editor with nested groups (all/any), up to three levels deep. */
+export function ConditionList({ fields, conds, onChange, depth = 0 }: { fields: ClientField[]; conds: Cond[]; onChange: (c: Cond[]) => void; depth?: number }) {
+  const set = (i: number, c: Cond) => onChange(conds.map((x, j) => (j === i ? c : x)));
+  const leaf = (): Leaf => ({ fieldId: fields[0].id, op: operatorsFor(fields[0].type)[0].op });
   return <>{conds.map((c, i) => {
+    if (isGroupCond(c)) return (
+      <div key={i} role="group" aria-label="Condition group" style={{ border: "1px dashed var(--color-border)", borderRadius: 8, padding: 8, margin: "6px 0" }}>
+        <div style={{ ...rowStyle, fontSize: 12, color: "var(--color-text-secondary)" }}>Group: match
+          <select aria-label="Group conjunction" style={sel} value={c.conjunction} onChange={(e) => set(i, { ...c, conjunction: e.target.value as "and" | "or" })}><option value="and">all</option><option value="or">any</option></select>
+          <button type="button" className="p-tbtn" aria-label="Remove group" onClick={() => onChange(conds.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
+        </div>
+        <ConditionList fields={fields} conds={c.conditions} depth={depth + 1} onChange={(cs) => set(i, { ...c, conditions: cs })} />
+        <button type="button" className="p-tbtn" onClick={() => set(i, { ...c, conditions: [...c.conditions, leaf()] })}><Plus size={14} />Add condition</button>
+        {depth < 1 && <button type="button" className="p-tbtn" onClick={() => set(i, { ...c, conditions: [...c.conditions, { conjunction: "or", conditions: [leaf()] }] })}><Plus size={14} />Add group</button>}
+      </div>
+    );
     const f = fields.find((x) => x.id === c.fieldId) ?? fields[0];
     return (
       <div key={i} style={rowStyle}>
-        <select aria-label="Field" style={{ ...sel, width: 130 }} value={f.id} onChange={(e) => { const nf = fields.find((x) => x.id === e.target.value)!; onChange(conds.map((x, j) => (j === i ? { fieldId: nf.id, op: operatorsFor(nf.type)[0].op } : x))); }}>{fields.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-        <select aria-label="Operator" style={{ ...sel, width: 120 }} value={c.op} onChange={(e) => onChange(conds.map((x, j) => (j === i ? { ...x, op: e.target.value } : x)))}>{operatorsFor(f.type).map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}</select>
-        <ValueInput f={f} op={c.op} value={c.value} onChange={(v) => onChange(conds.map((x, j) => (j === i ? { ...x, value: v } : x)))} />
+        <select aria-label="Field" style={{ ...sel, width: 130 }} value={f.id} onChange={(e) => { const nf = fields.find((x) => x.id === e.target.value)!; set(i, { fieldId: nf.id, op: operatorsFor(nf.type)[0].op }); }}>{fields.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        <select aria-label="Operator" style={{ ...sel, width: 120 }} value={c.op} onChange={(e) => set(i, { ...c, op: e.target.value })}>{operatorsFor(f.type).map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}</select>
+        <ValueInput f={f} op={c.op} value={c.value} onChange={(v) => set(i, { ...c, value: v })} />
         <button type="button" className="p-tbtn" aria-label="Remove condition" onClick={() => onChange(conds.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
       </div>
     );
@@ -117,6 +133,7 @@ export function Toolbar(p: ToolbarProps) {
             {!filters.length && <p style={{ color: "var(--color-text-secondary)", fontSize: 13, marginBottom: 8 }}>No filter conditions are applied to this view.</p>}
             <ConditionList fields={all} conds={filters} onChange={(conds) => p.onConfig({ filters: { conjunction: c.filters?.conjunction ?? "and", conditions: conds } })} />
             <button type="button" className="p-tbtn" onClick={() => p.onConfig({ filters: { conjunction: c.filters?.conjunction ?? "and", conditions: [...filters, { fieldId: all[0].id, op: operatorsFor(all[0].type)[0].op }] } })}><Plus size={14} />Add condition</button>
+            <button type="button" className="p-tbtn" onClick={() => p.onConfig({ filters: { conjunction: c.filters?.conjunction ?? "and", conditions: [...filters, { conjunction: "or", conditions: [{ fieldId: all[0].id, op: operatorsFor(all[0].type)[0].op }] }] } })}><Plus size={14} />Add condition group</button>
           </div>
         }><Btn icon={<Filter size={15} />} label={filters.length ? `Filtered by ${filters.length} field${filters.length > 1 ? "s" : ""}` : "Filter"} on={filters.length > 0} tone="green" /></Popover>
       )}

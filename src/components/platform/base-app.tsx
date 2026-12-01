@@ -1,4 +1,5 @@
 "use client";
+import { RecycleBin } from "./recycle-bin";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -50,6 +51,7 @@ export function BaseApp({ data }: { data: BaseData }) {
   const [recordId, setRecordId] = useState<string | null>(params.get("record"));
   const [importOpen, setImportOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ title: string; body: string; run: () => Promise<void> } | null>(null);
+  const [binOpen, setBinOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
   const [viewQ, setViewQ] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -181,6 +183,7 @@ export function BaseApp({ data }: { data: BaseData }) {
           <DropdownMenu key={t.id} menuWidth={200} items={[
             { label: "Rename table", onClick: async () => { const n = (await promptDialog("Table name", t.name)); if (n?.trim()) { const r = await updateTableAction(t.id, { name: n.trim() }); if (!r.ok) notify(r.error); else router.refresh(); } } },
             { label: "Edit table permissions", onClick: () => setConfirm({ title: "Table permissions", body: "perm", run: async () => {} }) },
+            { label: "Recycle bin", onClick: () => setBinOpen(true) },
             ...(data.tables.length > 1 ? [{ type: "divider" as const }, { label: "Delete table", variant: "destructive" as const, onClick: () => setConfirm({ title: `Delete table “${t.name}”?`, body: "All its records, views and fields are archived, and link fields pointing to it from other tables are removed.", run: async () => { const r = await archiveTableAction(t.id); if (!r.ok) notify(r.error); else { router.push(`/base/${data.base.id}`); router.refresh(); } } }) }] : []),
           ]} renderTrigger={(tp) => <button type="button" {...tp} aria-current="page" className="p-tabletab">{t.name}<ChevronDown size={13} /></button>} />
         ) : (
@@ -245,6 +248,7 @@ export function BaseApp({ data }: { data: BaseData }) {
       {tablesPop && <TableSwitcher anchor={tablesPop} tables={data.tables} currentId={data.table.id} hidden={hiddenTables} onToggleHidden={toggleHidden} onPick={(id) => { setTablesPop(null); if (id !== data.table.id) go(id); }} onAdd={data.can.schema ? (r) => { setTablesPop(null); setAddTablePop(r); } : undefined} onClose={() => { setTablesPop(null); router.refresh(); }} onReorder={data.can.schema ? async (ids) => { const r = await reorderTablesAction(data.base.id, ids); if (!r.ok) notify(r.error); } : undefined} />}
       {addTablePop && <AddTableMenu anchor={addTablePop} onClose={() => setAddTablePop(null)} aiConfigured={data.aiConfigured} onBlank={addBlankTable} onImport={() => setImportOpen(true)} onSync={() => router.push(`/base/${data.base.id}/sync`)} onAi={() => setAiOpen(true)} />}
       <AiBuilderDialog isOpen={aiOpen} onClose={() => setAiOpen(false)} />
+      {binOpen && <RecycleBin tableId={data.table.id} tableName={data.table.name} onClose={() => setBinOpen(false)} onRestored={() => router.refresh()} />}
       {confirm && confirm.body === "perm" ? <TablePermsDialog data={data} onClose={() => setConfirm(null)} onSaved={() => { setConfirm(null); router.refresh(); notify("Table permissions saved"); }} /> : confirm && (
         <Dialog isOpen onOpenChange={(o) => !o && setConfirm(null)} width={440} padding={6} purpose="form">
           <h2 style={{ fontSize: 17, fontWeight: 700, marginBottom: 8 }}>{confirm.title}</h2>
@@ -276,6 +280,9 @@ function ViewItem({ v, current, href, icon, menu }: { v: BaseData["view"]; curre
 
 function TablePermsDialog({ data, onClose, onSaved }: { data: BaseData; onClose: () => void; onSaved: () => void }) {
   const [p, setP] = useState({ create: data.table.permissions.create ?? "editor", edit: data.table.permissions.edit ?? "editor", delete: data.table.permissions.delete ?? "editor" });
+  const rec0 = data.table.permissions.records;
+  const [rec, setRec] = useState({ mode: rec0?.mode ?? "all", assigneeFieldId: rec0?.assigneeFieldId ?? "", appliesBelow: rec0?.appliesBelow ?? "creator" });
+  const people = data.allFields.filter((f) => f.type === "user");
   const [err, setErr] = useState("");
   const roles = [["editor", "Editors and up"], ["creator", "Creators and up"], ["owner", "Owners only"]];
   return (
@@ -288,10 +295,20 @@ function TablePermsDialog({ data, onClose, onSaved }: { data: BaseData; onClose:
           <select value={p[k]} onChange={(e) => setP({ ...p, [k]: e.target.value })} style={{ height: 32, borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-background-surface)", color: "inherit", font: "inherit" }}>{roles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         </label>
       ))}
+      <h3 style={{ fontSize: 14, fontWeight: 700, margin: "14px 0 6px" }}>Record access</h3>
+      <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10, fontSize: 14 }}>
+        Records people can see
+        <select aria-label="Record access" value={rec.mode} onChange={(e) => setRec({ ...rec, mode: e.target.value as "all" | "own" | "own_or_assigned" })} style={{ height: 32, borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-background-surface)", color: "inherit", font: "inherit" }}>
+          <option value="all">All records</option><option value="own">Only records they created</option><option value="own_or_assigned" disabled={!people.length}>Records they created or are assigned to</option>
+        </select>
+      </label>
+      {rec.mode === "own_or_assigned" && <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10, fontSize: 14 }}>Assigned through<select aria-label="Assignee field" value={rec.assigneeFieldId} onChange={(e) => setRec({ ...rec, assigneeFieldId: e.target.value })} style={{ height: 32, borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-background-surface)", color: "inherit", font: "inherit" }}><option value="">Choose a person field</option>{people.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
+      {rec.mode !== "all" && <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10, fontSize: 14 }}>Applies to<select aria-label="Applies below" value={rec.appliesBelow} onChange={(e) => setRec({ ...rec, appliesBelow: e.target.value })} style={{ height: 32, borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-background-surface)", color: "inherit", font: "inherit" }}><option value="creator">Everyone below creator</option><option value="owner">Everyone below owner</option></select></label>}
+      {rec.mode !== "all" && <p style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>Hidden records don&apos;t appear in views, search, links, rollups, exports, the API or MCP. Records can also be shared with individuals from the record&apos;s menu.</p>}
       {err && <p style={{ color: "var(--color-text-error)" }}>{err}</p>}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
         <Button label="Cancel" onClick={onClose} />
-        <Button label="Save" variant="primary" clickAction={async () => { const r = await updateTableAction(data.table.id, { permissions: p }); if (!r.ok) setErr(r.error); else onSaved(); }} />
+        <Button label="Save" variant="primary" clickAction={async () => { const r = await updateTableAction(data.table.id, { permissions: { ...p, records: { mode: rec.mode as "all" | "own" | "own_or_assigned", assigneeFieldId: rec.assigneeFieldId || undefined, appliesBelow: rec.appliesBelow } } }); if (!r.ok) setErr(r.error); else onSaved(); }} />
       </div>
     </Dialog>
   );

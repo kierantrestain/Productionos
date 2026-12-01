@@ -11,6 +11,7 @@ import { audit, emit } from "../audit";
 import { conflict, forbidden, invalid, notFound } from "../errors";
 import { atLeast, fieldEditable, fieldVisible, requireRole } from "./access";
 import { tableContext } from "./schema";
+import { assertRecordAllowed } from "./record-policy";
 
 type Tx = DbOrTx;
 type Values = Record<string, unknown>;
@@ -31,6 +32,43 @@ function preparePatch(role: string, fields: FieldDefLite[], patch: Values): Valu
     try { out[f.id] = coerceValue(f, raw); } catch (e) { errors[f.name] = (e as Error).message; }
   }
   if (Object.keys(errors).length) throw invalid(Object.values(errors)[0], errors);
+  return out;
+}
+
+const isEmptyValue = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
+
+/**
+ * Field constraints on the record's final values: required, validation rules and uniqueness.
+ * Imports skip "required" (source data may be incomplete) but never uniqueness or validation.
+ */
+async function enforceConstraints(tx: Tx, tableId: string, fields: FieldDefLite[], data: Values, recordId: string | null, origin: string) {
+  const errors: Record<string, string> = {};
+  for (const f of fields) {
+    const o = f.options ?? {}; const v = data[f.id];
+    if (o.required && origin !== "import" && !isComputed(f.type) && isEmptyValue(v) && f.type !== "checkbox") { errors[f.name] = `${f.name} is required.`; continue; }
+    if (isEmptyValue(v) || !o.validation) continue;
+    const r = o.validation; const msg = r.message?.trim();
+    if (typeof v === "number") {
+      if (r.min !== undefined && v < r.min) errors[f.name] = msg || `${f.name} must be at least ${r.min}.`;
+      else if (r.max !== undefined && v > r.max) errors[f.name] = msg || `${f.name} must be at most ${r.max}.`;
+    } else if (typeof v === "string") {
+      if (r.minLength !== undefined && v.length < r.minLength) errors[f.name] = msg || `${f.name} must be at least ${r.minLength} characters.`;
+      else if (r.maxLength !== undefined && v.length > r.maxLength) errors[f.name] = msg || `${f.name} must be at most ${r.maxLength} characters.`;
+      else if (r.pattern) { let ok = true; try { ok = new RegExp(r.pattern).test(v); } catch { ok = true; } if (!ok) errors[f.name] = msg || `${f.name} isn't in the expected format.`; }
+    }
+  }
+  if (Object.keys(errors).length) throw invalid(Object.values(errors)[0], errors);
+  for (const f of fields.filter((x) => x.options?.unique && !isComputed(x.type) && !isEmptyValue(data[x.id]))) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`unique:${tableId}:${f.id}`}))`);
+    const [dup] = await tx.select({ id: baseRecords.id }).from(baseRecords).where(and(eq(baseRecords.tableId, tableId), isNull(baseRecords.deletedAt), sql`${baseRecords.data} -> ${f.id} = ${JSON.stringify(data[f.id])}::jsonb`, ...(recordId ? [sql`${baseRecords.id} <> ${recordId}::uuid`] : []))).limit(1);
+    if (dup) throw conflict(`${f.name} must be unique — another record already has this value.`);
+  }
+}
+
+/** Defaults for fields the caller didn't set (never overriding an explicit value). */
+function withDefaults(fields: FieldDefLite[], vals: Values): Values {
+  const out = { ...vals };
+  for (const f of fields) if (f.options?.defaultValue !== undefined && !(f.id in out) && !isComputed(f.type)) { try { out[f.id] = coerceValue(f, f.options.defaultValue); } catch { /* invalid default: ignore */ } }
   return out;
 }
 
@@ -66,8 +104,9 @@ export async function createRecords(ctx: Ctx, tableId: string, rows: Values[], o
     if (opts.afterRecordId) { const [a] = await tx.select({ s: baseRecords.sortOrder }).from(baseRecords).where(eq(baseRecords.id, opts.afterRecordId)).limit(1); base = a?.s ?? 0; }
     const created: string[] = [];
     for (const [i, row] of rows.entries()) {
-      const vals = preparePatch(role, fields, row);
+      const vals = withDefaults(fields, preparePatch(role, fields, row));
       await assertLinkTargets(tx, fields, vals);
+      await enforceConstraints(tx, tableId, fields, vals, null, opts.origin ?? "user");
       const seq = await nextAutonumber(tx, tableId);
       const sortOrder = opts.afterRecordId ? base + (i + 1) / (rows.length + 1) : seq;
       const [r] = await tx.insert(baseRecords).values({ orgId: ctx.orgId, tableId, data: vals, autonumber: seq, sortOrder, createdBy: ctx.userId, updatedBy: ctx.userId }).returning();
@@ -98,9 +137,11 @@ export async function updateRecord(ctx: Ctx, recordId: string, patch: Values, op
     }
     const { table, access } = await tableContext(ctx, cur.tableId, tx);
     requireRole(access, table.permissions?.edit ?? "editor", "edit records in this table");
+    await assertRecordAllowed(ctx, access.role, table.permissions, cur, "edit", tx);
     const fields = await fieldsOf(tx, cur.tableId);
     const vals = preparePatch(access.role, fields, patch);
     await assertLinkTargets(tx, fields, vals);
+    await enforceConstraints(tx, cur.tableId, fields, { ...cur.data, ...vals }, cur.id, opts.origin ?? "user");
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const [k, v] of Object.entries(vals)) if (JSON.stringify(cur.data[k] ?? null) !== JSON.stringify(v ?? null)) changes[k] = { from: cur.data[k] ?? null, to: v };
     if (!Object.keys(changes).length) return cur;
@@ -136,6 +177,7 @@ export async function deleteRecords(ctx: Ctx, ids: string[], restore = false) {
     for (const r of recs) {
       const { table, access } = await tableContext(ctx, r.tableId, tx);
       requireRole(access, table.permissions?.delete ?? "editor", "delete records in this table");
+      await assertRecordAllowed(ctx, access.role, table.permissions, r, "edit", tx);
       const fields = await fieldsOf(tx, r.tableId);
       // Deleting removes this record from the other side of its links; restoring puts it back.
       for (const f of fields.filter((x) => x.type === "link")) { const linked = (r.data[f.id] as string[]) ?? []; await syncInverse(tx, f, r.id, restore ? [] : linked, restore ? linked : []); }
@@ -154,6 +196,7 @@ export async function setRowColor(ctx: Ctx, ids: string[], color: string | null)
     if (!r) continue;
     const { table, access } = await tableContext(ctx, r.tableId);
     requireRole(access, table.permissions?.edit ?? "editor", "colour records");
+    await assertRecordAllowed(ctx, access.role, table.permissions, r, "edit");
     await db.update(baseRecords).set({ rowColor: color }).where(eq(baseRecords.id, id));
   }
 }
@@ -162,7 +205,8 @@ export async function setRowColor(ctx: Ctx, ids: string[], color: string | null)
 export async function moveRecord(ctx: Ctx, recordId: string, beforeId: string | null, afterId: string | null) {
   const [r] = await db.select().from(baseRecords).where(and(eq(baseRecords.id, recordId), eq(baseRecords.orgId, ctx.orgId))).limit(1);
   if (!r) throw notFound();
-  const { access } = await tableContext(ctx, r.tableId); requireRole(access, "editor", "reorder records");
+  const { access, table } = await tableContext(ctx, r.tableId); requireRole(access, "editor", "reorder records");
+  await assertRecordAllowed(ctx, access.role, table.permissions, r, "edit");
   const get = async (id: string | null) => (id ? (await db.select({ s: baseRecords.sortOrder }).from(baseRecords).where(eq(baseRecords.id, id)).limit(1))[0]?.s ?? null : null);
   const [b, a] = [await get(beforeId), await get(afterId)];
   const s = b !== null && a !== null ? (b + a) / 2 : b !== null ? b + 1 : a !== null ? a - 1 : r.sortOrder;
@@ -175,6 +219,7 @@ async function recordAccess(ctx: Ctx, recordId: string) {
   const [r] = await db.select().from(baseRecords).where(and(eq(baseRecords.id, recordId), eq(baseRecords.orgId, ctx.orgId))).limit(1);
   if (!r) throw notFound("Record not found.");
   const tc = await tableContext(ctx, r.tableId);
+  await assertRecordAllowed(ctx, tc.access.role, tc.table.permissions, r, "read");
   return { record: r, ...tc };
 }
 
@@ -214,4 +259,53 @@ export async function commentCounts(ctx: Ctx, recordIds: string[]) {
   if (!recordIds.length) return {};
   const rows = await db.select({ id: recordComments.recordId, n: sql<number>`count(*)::int` }).from(recordComments).where(and(eq(recordComments.orgId, ctx.orgId), inArray(recordComments.recordId, recordIds), isNull(recordComments.deletedAt))).groupBy(recordComments.recordId);
   return Object.fromEntries(rows.map((r) => [r.id, r.n]));
+}
+
+// ───────────── Sharing (record-level policies) & recycle bin ─────────────
+
+/** Share one record with a workspace member (tables with a record-level policy). Needs edit rights on the record. */
+export async function shareRecord(ctx: Ctx, recordId: string, userId: string, role: "reader" | "editor") {
+  const { record, table, access } = await recordAccess(ctx, recordId);
+  requireRole(access, table.permissions?.edit ?? "editor", "share records");
+  await assertRecordAllowed(ctx, access.role, table.permissions, record, "edit");
+  if (!["reader", "editor"].includes(role)) throw invalid("Share as reader or editor.");
+  const { memberships } = await import("@/db/schema");
+  const [m] = await db.select().from(memberships).where(and(eq(memberships.orgId, ctx.orgId), eq(memberships.userId, userId), isNull(memberships.disabledAt))).limit(1);
+  if (!m || m.platformRole === "portal") throw invalid("You can only share with members of this workspace.");
+  if (role === "editor" && !atLeast(m.platformRole, "editor")) throw invalid("That person's workspace role can't edit records.");
+  const { recordShares } = await import("@/db/schema");
+  await db.insert(recordShares).values({ orgId: ctx.orgId, recordId, userId, role, sharedBy: ctx.userId }).onConflictDoUpdate({ target: [recordShares.recordId, recordShares.userId], set: { role } });
+  await audit(db, ctx, "share_record", "base_records", recordId, { meta: { userId, role } });
+}
+
+export async function unshareRecord(ctx: Ctx, recordId: string, userId: string) {
+  const { record, table, access } = await recordAccess(ctx, recordId);
+  await assertRecordAllowed(ctx, access.role, table.permissions, record, "edit");
+  const { recordShares } = await import("@/db/schema");
+  await db.delete(recordShares).where(and(eq(recordShares.recordId, recordId), eq(recordShares.userId, userId)));
+  await audit(db, ctx, "unshare_record", "base_records", recordId, { meta: { userId } });
+}
+
+export async function listRecordShares(ctx: Ctx, recordId: string) {
+  await recordAccess(ctx, recordId);
+  const { recordShares } = await import("@/db/schema");
+  return db.select({ userId: recordShares.userId, role: recordShares.role, name: users.name }).from(recordShares).innerJoin(users, eq(users.id, recordShares.userId)).where(eq(recordShares.recordId, recordId));
+}
+
+/**
+ * Recycle bin: deleted records of a table (most recent first), visible to people who can delete in it and
+ * subject to the record-level policy. Restoring goes through deleteRecords(..., restore = true).
+ */
+export async function listDeletedRecords(ctx: Ctx, tableId: string, limit = 100) {
+  const { table, access } = await tableContext(ctx, tableId);
+  requireRole(access, table.permissions?.delete ?? "editor", "see deleted records");
+  const rows = await db.select().from(baseRecords).where(and(eq(baseRecords.tableId, tableId), isNotNull(baseRecords.deletedAt))).orderBy(desc(baseRecords.deletedAt)).limit(Math.min(limit, 500));
+  const fields = await fieldsOf(db, tableId);
+  const primary = fields.find((f) => f.id === table.primaryFieldId) ?? fields[0];
+  const out = [];
+  for (const r of rows) {
+    try { await assertRecordAllowed(ctx, access.role, table.permissions, r, "edit"); } catch { continue; }
+    out.push({ id: r.id, title: primary && fieldVisible(access.role, primary) ? String(r.data[primary.id] ?? "") || "Unnamed record" : "Record", deletedAt: r.deletedAt!.toISOString(), deletedBy: r.updatedBy });
+  }
+  return out;
 }

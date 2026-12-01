@@ -302,3 +302,17 @@ export async function sendAgentMessageAction(agentId: string, threadId: string |
 export async function getThreadAction(threadId: string) {
   return toResult(async () => { const { getThread } = await import("@/server/platform/agents"); const t = await getThread(await requireContext(), threadId); return { items: t.items, proposals: t.proposals }; });
 }
+
+// ───────────── Record sharing & recycle bin ─────────────
+export async function listDeletedRecordsAction(tableId: string) {
+  return toResult(async () => R.listDeletedRecords(await requireContext(), tableId));
+}
+export async function recordSharesAction(recordId: string) {
+  return toResult(async () => R.listRecordShares(await requireContext(), recordId));
+}
+export async function shareRecordAction(recordId: string, userId: string, role: "reader" | "editor") {
+  return toResult(async () => { await R.shareRecord(await requireContext(), recordId, userId, role); });
+}
+export async function unshareRecordAction(recordId: string, userId: string) {
+  return toResult(async () => { await R.unshareRecord(await requireContext(), recordId, userId); });
+}

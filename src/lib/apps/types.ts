@@ -6,7 +6,8 @@
 export type Role = "owner" | "creator" | "editor" | "commenter" | "reader" | "portal";
 export const APP_ROLES: Role[] = ["owner", "creator", "editor", "commenter", "reader", "portal"];
 
-export type Cond = { fieldId: string; op: string; value?: unknown };
+export type CondLeaf = { fieldId: string; op: string; value?: unknown };
+export type Cond = { fieldId: string; op: string; value?: unknown } | { conjunction: "and" | "or"; conditions: Cond[]; fieldId?: undefined; op?: undefined; value?: undefined };
 export type Filter = { conjunction: "and" | "or"; conditions: Cond[] };
 export type Agg = "count" | "sum" | "avg" | "min" | "max";
 export type Format = "number" | "currency" | "percent" | "days";
@@ -40,7 +41,7 @@ export interface Component {
     fieldIds?: string[]; limit?: number; detailPageId?: string; allowCreate?: boolean; allowEdit?: boolean; allowMove?: boolean;
     titleFieldId?: string; subtitleFieldId?: string; dateFieldId?: string;
     showRelated?: boolean; showComments?: boolean;
-    submitLabel?: string; successMessage?: string; conditional?: Record<string, Cond>; required?: string[];
+    submitLabel?: string; successMessage?: string; conditional?: Record<string, CondLeaf>; required?: string[];
     label?: string; variant?: "primary" | "secondary" | "danger"; action?: ButtonAction;
     /** progress: goal value; gallery: attachment field for the cover image; table: search box */
     target?: number; imageFieldId?: string; showSearch?: boolean;

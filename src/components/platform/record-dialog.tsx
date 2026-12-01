@@ -4,7 +4,7 @@ import { Dialog } from "@/components/ui/modal";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { ChevronUp, ChevronDown, X, Trash2, MessageSquare, History, Lock, Sparkles } from "lucide-react";
 import { isComputed } from "@/lib/platform/fields";
-import { addCommentAction, clickButtonAction, deleteCommentAction, recordDetailAction } from "@/app/platform-actions";
+import { addCommentAction, clickButtonAction, deleteCommentAction, recordDetailAction, recordSharesAction, shareRecordAction, unshareRecordAction } from "@/app/platform-actions";
 import { CellEditor, CellView } from "./cells";
 import { FieldIcon } from "./icons";
 import type { BaseData, ClientField, ClientRow } from "./types";
@@ -26,7 +26,8 @@ export function RecordDialog({ data, recordId, ids, onNavigate, onClose, onEdit,
   const [row, setRow] = useState<ClientRow | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [history, setHistory] = useState<Rev[]>([]);
-  const [tab, setTab] = useState<"comments" | "history">("comments");
+  const [tab, setTab] = useState<"comments" | "history" | "sharing">("comments");
+  const policyOn = !!data.table.permissions.records && data.table.permissions.records.mode !== "all";
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [err, setErr] = useState("");
@@ -102,7 +103,9 @@ export function RecordDialog({ data, recordId, ids, onNavigate, onClose, onEdit,
             <div style={{ display: "flex", gap: 4, padding: 8, borderBottom: "1px solid var(--color-border)" }}>
               <button type="button" className={`p-tbtn ${tab === "comments" ? "on-blue" : ""}`} onClick={() => setTab("comments")}><MessageSquare size={14} />Comments {comments.length ? `(${comments.length})` : ""}</button>
               <button type="button" className={`p-tbtn ${tab === "history" ? "on-blue" : ""}`} onClick={() => setTab("history")}><History size={14} />Revision history</button>
+              {policyOn && <button type="button" className={`p-tbtn ${tab === "sharing" ? "on-blue" : ""}`} onClick={() => setTab("sharing")}>Sharing</button>}
             </div>
+            {tab === "sharing" && <SharingPanel recordId={recordId} people={data.collaborators.filter((c) => c.id !== data.me.id)} />}
             <div style={{ flex: 1, overflow: "auto", padding: 12 }}>
               {tab === "comments" ? (comments.length ? comments.map((c) => (
                 <div key={c.id} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
@@ -156,4 +159,24 @@ function fmt(v: unknown): string {
   if (Array.isArray(v)) return v.length ? `${v.length} item${v.length > 1 ? "s" : ""}` : "(empty)";
   if (typeof v === "object") return "…";
   const s = String(v); return s.length > 60 ? `${s.slice(0, 60)}…` : s;
+}
+
+/** Explicit sharing for tables where people only see their own/assigned records. */
+function SharingPanel({ recordId, people }: { recordId: string; people: { id: string; name: string }[] }) {
+  const [shares, setShares] = useState<{ userId: string; role: string; name: string }[]>([]);
+  const [who, setWho] = useState(""); const [role, setRole] = useState<"reader" | "editor">("reader"); const [err, setErr] = useState("");
+  const load = async () => { const r = await recordSharesAction(recordId); if (r.ok) setShares(r.data); else setErr(r.error); };
+  useEffect(() => { void load(); }, [recordId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div style={{ padding: 12, borderBottom: "1px solid var(--color-border)", fontSize: 13 }}>
+      <p style={{ color: "var(--color-text-secondary)", marginBottom: 8 }}>This table only shows people their own records. Share this one with specific people:</p>
+      {shares.map((s) => <div key={s.userId} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}><span style={{ flex: 1 }}>{s.name} · {s.role}</span><button type="button" className="p-tbtn" onClick={async () => { const r = await unshareRecordAction(recordId, s.userId); if (!r.ok) setErr(r.error); await load(); }}>Remove</button></div>)}
+      <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+        <select aria-label="Share with" value={who} onChange={(e) => setWho(e.target.value)} style={{ flex: 1 }}><option value="">Choose a person</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <select aria-label="Share role" value={role} onChange={(e) => setRole(e.target.value as "reader" | "editor")}><option value="reader">Can view</option><option value="editor">Can edit</option></select>
+        <button type="button" className="p-tbtn on-blue" disabled={!who} onClick={async () => { const r = await shareRecordAction(recordId, who, role); if (!r.ok) setErr(r.error); else { setWho(""); await load(); } }}>Share</button>
+      </div>
+      {err && <p role="alert" style={{ color: "var(--color-text-error)", marginTop: 6 }}>{err}</p>}
+    </div>
+  );
 }

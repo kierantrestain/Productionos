@@ -69,5 +69,18 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Deletions and schema changes from MCP are approvals; machine credentials can never approve | Done | mcp.test.ts; approvals.ts |
 | Real external-client connectivity (Claude.ai / ChatGPT connector against the deployed server) | Todo | requires deployment + a live client session |
 
-## Phases 5–9
+## Phase 5a — Database Studio
+| Item | Status | Evidence |
+|---|---|---|
+| Grid editing, keyboard nav, multi-cell selection, copy/paste, fill-down, undo/redo, duplication | Done (pre-existing) | grid.tsx; E2E platform.spec |
+| 7 views, personal/collaborative views, persistent sort/group/filter | Done (pre-existing) | E2E ux.spec |
+| Nested filter groups (UI + in-memory + SQL fast path + large-table aggregates) | Done | database-studio.test.ts |
+| Constraints: required, unique (race-safe), validation rules (min/max/length/pattern/message), defaults; refuse enabling over violating data | Done | database-studio.test.ts; field dialog "Rules" |
+| Record-level access policies (own / own-or-assigned, threshold role) + explicit sharing (reader/editor) across views, search, SQL path, links, lookups/rollups/counts, API, comments, history, attachments | Done | database-studio.test.ts (4 policy tests) |
+| Recycle bin (list + restore, policy-aware) | Done | database-studio.test.ts; table menu → Recycle bin |
+| Formula circular-reference detection, safe type conversion preview | Done (pre-existing) | schema.ts validateComputed / previewFieldChange |
+| `searchTitles` (link picker) now checks base access | Done (security fix) | query.ts |
+| Cross-base relationships and governed shared datasets | Todo | — |
+
+## Phases 5b–9
 Tracked below as they start.

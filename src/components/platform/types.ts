@@ -10,7 +10,7 @@ export interface BaseData {
   role: Role;
   me: { id: string; name: string };
   tables: { id: string; name: string }[];
-  table: { id: string; name: string; description: string | null; primaryFieldId: string | null; permissions: { create?: string; edit?: string; delete?: string } };
+  table: { id: string; name: string; description: string | null; primaryFieldId: string | null; permissions: { create?: string; edit?: string; delete?: string; records?: { mode: "all" | "own" | "own_or_assigned"; assigneeFieldId?: string; appliesBelow?: string } } };
   allFields: ClientField[];       // every field of the table the caller may see (view-hidden ones included)
   views: ClientView[];
   view: ClientView;
