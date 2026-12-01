@@ -194,4 +194,15 @@ describe("pickers, related records, duplicates and merge", () => {
     const outsider = await makeUser((await makeOrg("XB other")).id, "owner");
     await expect(R.linkChoices(outsider, link.id, null, "")).rejects.toThrow();
   });
+
+  it("lists a field's dependents before deletion and restores deleted fields", async () => {
+    const { archiveField } = await import("@/server/platform/schema");
+    const amount = F["Lines.Amount"];
+    const d = await R.fieldDependents(owner, amount);
+    expect(d.derived.some((x) => x.name === "Open total" && x.removedWithIt)).toBe(true);
+    await archiveField(owner, amount);
+    expect((await R.deletedFields(owner, T.Lines)).some((x) => x.id === amount)).toBe(true);
+    await R.restoreField(owner, amount);
+    expect((await loadBaseStructure(owner, baseId)).fields.some((f) => f.id === amount)).toBe(true);
+  });
 });

@@ -76,3 +76,12 @@ export async function sharedDatasetsAction(excludeBaseId: string) {
     return rows.filter((r) => roles.has(r.baseId)).map((r) => ({ id: r.id, name: r.name, baseName: r.baseName }));
   });
 }
+export async function fieldDependentsAction(fieldId: string) {
+  return toResult(async () => R.fieldDependents(await requireContext(), fieldId));
+}
+export async function restoreFieldAction(fieldId: string) {
+  return toResult(async () => { await R.restoreField(await requireContext(), fieldId); done(); });
+}
+export async function deletedFieldsAction(tableId: string) {
+  return toResult(async () => R.deletedFields(await requireContext(), tableId));
+}

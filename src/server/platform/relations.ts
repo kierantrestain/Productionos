@@ -225,3 +225,49 @@ export async function mergeRecords(ctx: Ctx, tableId: string, keepId: string, me
   await audit(db, ctx, "merge_records", "base_tables", tableId, { meta: { keep: keepId, merged: others } });
   return { kept: keepId, merged: others.length };
 }
+
+/**
+ * What depends on a field (shown before deleting or changing it): derived fields, formulas, conditional
+ * relations, link filters, views, forms, automations and apps that mention it.
+ */
+export async function fieldDependents(ctx: Ctx, fieldId: string) {
+  const [f] = await db.select().from(baseFields).where(and(eq(baseFields.id, fieldId), eq(baseFields.orgId, ctx.orgId), isNull(baseFields.archivedAt))).limit(1);
+  if (!f) throw notFound();
+  const { table } = await tableContext(ctx, f.tableId);
+  const like = `%${fieldId}%`;
+  const { apps } = await import("@/db/schema");
+  const [derived, views, autos, appRows] = await Promise.all([
+    db.select({ id: baseFields.id, name: baseFields.name, type: baseFields.type, tableId: baseFields.tableId }).from(baseFields).where(and(eq(baseFields.orgId, ctx.orgId), isNull(baseFields.archivedAt), sqlTag`${baseFields.id} <> ${fieldId}`, sqlTag`${baseFields.options}::text like ${like}`)),
+    db.select({ id: baseViews.id, name: baseViews.name, type: baseViews.type }).from(baseViews).where(and(eq(baseViews.tableId, f.tableId), isNull(baseViews.archivedAt), sqlTag`${baseViews.config}::text like ${like}`)),
+    db.select({ id: baseAutomations.id, name: baseAutomations.name }).from(baseAutomations).where(and(eq(baseAutomations.baseId, table.baseId), isNull(baseAutomations.archivedAt), sqlTag`(${baseAutomations.trigger}::text || ${baseAutomations.actions}::text) like ${like}`)),
+    db.select({ id: apps.id, name: apps.name }).from(apps).where(and(eq(apps.baseId, table.baseId), isNull(apps.archivedAt), sqlTag`${apps.draft}::text like ${like}`)),
+  ]);
+  const tables = new Map((await db.select({ id: baseTables.id, name: baseTables.name }).from(baseTables).where(eq(baseTables.baseId, table.baseId))).map((t) => [t.id, t.name]));
+  return {
+    derived: derived.map((d) => ({ id: d.id, name: d.name, type: d.type, table: tables.get(d.tableId) ?? "another base", removedWithIt: ["lookup", "rollup", "count"].includes(d.type) })),
+    views: views.filter((v) => v.type !== "form").map((v) => ({ id: v.id, name: v.name })),
+    forms: views.filter((v) => v.type === "form").map((v) => ({ id: v.id, name: v.name })),
+    automations: autos, apps: appRows,
+  };
+}
+
+/** Restore a deleted field (and the link's reverse side). Values were never removed from records. */
+export async function restoreField(ctx: Ctx, fieldId: string) {
+  const [f] = await db.select().from(baseFields).where(and(eq(baseFields.id, fieldId), eq(baseFields.orgId, ctx.orgId))).limit(1);
+  if (!f || !f.archivedAt) throw notFound("Deleted field not found.");
+  const { access } = await tableContext(ctx, f.tableId);
+  requireRole(access, "creator", "restore fields");
+  const live = await db.select({ name: baseFields.name }).from(baseFields).where(and(eq(baseFields.tableId, f.tableId), isNull(baseFields.archivedAt)));
+  if (live.some((x) => x.name.toLowerCase() === f.name.toLowerCase())) throw invalid(`A field called “${f.name}” exists now. Rename it first.`);
+  const ids = [fieldId, ...((f.options as FieldOptions).inverseFieldId && f.type === "link" ? [(f.options as FieldOptions).inverseFieldId!] : [])];
+  await db.update(baseFields).set({ archivedAt: null }).where(inArray(baseFields.id, ids));
+  await audit(db, ctx, "restore_field", "base_fields", fieldId, { meta: { name: f.name } });
+}
+
+/** Recently deleted fields of a table (restorable). */
+export async function deletedFields(ctx: Ctx, tableId: string) {
+  const { access } = await tableContext(ctx, tableId);
+  requireRole(access, "creator", "see deleted fields");
+  const rows = await db.select({ id: baseFields.id, name: baseFields.name, type: baseFields.type, archivedAt: baseFields.archivedAt }).from(baseFields).where(and(eq(baseFields.tableId, tableId), sqlTag`${baseFields.archivedAt} is not null`));
+  return rows.sort((a, b) => +b.archivedAt! - +a.archivedAt!).slice(0, 50).map((r) => ({ id: r.id, name: r.name, type: r.type, deletedAt: r.archivedAt!.toISOString() }));
+}

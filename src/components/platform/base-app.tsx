@@ -1,6 +1,8 @@
 "use client";
 import { RecycleBin } from "./recycle-bin";
 import { DuplicatesDialog } from "./duplicates-dialog";
+import { DeletedFieldsDialog } from "./deleted-fields-dialog";
+import { fieldDependentsAction } from "@/app/relations-actions";
 import { ShareDatasetDialog } from "./share-dataset-dialog";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -57,6 +59,7 @@ export function BaseApp({ data }: { data: BaseData }) {
   const [binOpen, setBinOpen] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
   const [shareDs, setShareDs] = useState(false);
+  const [delFields, setDelFields] = useState(false);
   const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
   const [viewQ, setViewQ] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -162,7 +165,12 @@ export function BaseApp({ data }: { data: BaseData }) {
     else if (action === "primary") { const r = await updateTableAction(data.table.id, { primaryFieldId: f.id }); if (!r.ok) notify(r.error); else router.refresh(); }
     else if (action === "duplicate") { const r = await createFieldAction(data.table.id, { name: `${f.name} copy`, type: f.type, options: f.options, description: f.description, afterFieldId: f.id }); if (!r.ok) notify(r.error); else router.refresh(); }
     else if (action === "filter") onConfig({ filters: { conjunction: config.filters?.conjunction ?? "and", conditions: [...(config.filters?.conditions ?? []), { fieldId: f.id, op: f.type === "checkbox" ? "isChecked" : "isNotEmpty" }] } });
-    else if (action === "delete") setConfirm({ title: `Delete “${f.name}”?`, body: "The field is removed from every view. Lookups and rollups that depend on it are removed too. Values remain in record history.", run: async () => { const r = await archiveFieldAction(f.id); if (!r.ok) notify(r.error); else router.refresh(); } });
+    else if (action === "delete") {
+      const d = await fieldDependentsAction(f.id);
+      const list = (label: string, xs: { name: string }[]) => (xs.length ? `\n• ${label}: ${xs.slice(0, 6).map((x) => x.name).join(", ")}${xs.length > 6 ? ` and ${xs.length - 6} more` : ""}` : "");
+      const deps = d.ok ? list("Removed with it", d.data.derived.filter((x) => x.removedWithIt)) + list("Formulas and settings that mention it", d.data.derived.filter((x) => !x.removedWithIt)) + list("Views", d.data.views) + list("Forms", d.data.forms) + list("Automations", d.data.automations) + list("Apps", d.data.apps) : "";
+      setConfirm({ title: `Delete “${f.name}”?`, body: `The field is removed from every view. Values stay in record history, and you can restore the field from the table menu (Deleted fields).${deps ? `\n\nDepends on it:${deps}` : "\n\nNothing else depends on it."}`, run: async () => { const r = await archiveFieldAction(f.id); if (!r.ok) notify(r.error); else router.refresh(); } });
+    }
   };
 
   const exportView = (fmt: string) => { window.location.href = `/api/platform/export/${data.view.id}?format=${fmt}${search ? `&q=${encodeURIComponent(search)}` : ""}`; };
@@ -206,7 +214,7 @@ export function BaseApp({ data }: { data: BaseData }) {
             { label: "Edit table permissions", onClick: () => setConfirm({ title: "Table permissions", body: "perm", run: async () => {} }) },
             { label: "Recycle bin", onClick: () => setBinOpen(true) },
             ...(data.can.edit && data.can.delete ? [{ label: "Find duplicates…", onClick: () => setDupOpen(true) }] : []),
-            ...(data.can.schema ? [{ label: "Share as a dataset…", onClick: () => setShareDs(true) }] : []),
+            ...(data.can.schema ? [{ label: "Share as a dataset…", onClick: () => setShareDs(true) }, { label: "Deleted fields…", onClick: () => setDelFields(true) }] : []),
             ...(data.tables.length > 1 ? [{ type: "divider" as const }, { label: "Delete table", variant: "destructive" as const, onClick: () => setConfirm({ title: `Delete table “${t.name}”?`, body: "All its records, views and fields are archived, and link fields pointing to it from other tables are removed.", run: async () => { const r = await archiveTableAction(t.id); if (!r.ok) notify(r.error); else { router.push(`/base/${data.base.id}`); router.refresh(); } } }) }] : []),
           ]} renderTrigger={(tp) => <button type="button" {...tp} aria-current="page" className="p-tabletab">{t.name}<ChevronDown size={13} /></button>} />
         ) : (
@@ -271,13 +279,14 @@ export function BaseApp({ data }: { data: BaseData }) {
       {tablesPop && <TableSwitcher anchor={tablesPop} tables={data.tables} currentId={data.table.id} hidden={hiddenTables} onToggleHidden={toggleHidden} onPick={(id) => { setTablesPop(null); if (id !== data.table.id) go(id); }} onAdd={data.can.schema ? (r) => { setTablesPop(null); setAddTablePop(r); } : undefined} onClose={() => { setTablesPop(null); router.refresh(); }} onReorder={data.can.schema ? async (ids) => { const r = await reorderTablesAction(data.base.id, ids); if (!r.ok) notify(r.error); } : undefined} />}
       {addTablePop && <AddTableMenu anchor={addTablePop} onClose={() => setAddTablePop(null)} aiConfigured={data.aiConfigured} onBlank={addBlankTable} onImport={() => setImportOpen(true)} onSync={() => router.push(`/base/${data.base.id}/sync`)} onAi={() => setAiOpen(true)} />}
       <AiBuilderDialog isOpen={aiOpen} onClose={() => setAiOpen(false)} />
+      {delFields && <DeletedFieldsDialog tableId={data.table.id} onClose={() => setDelFields(false)} onRestored={() => router.refresh()} />}
       {shareDs && <ShareDatasetDialog tableId={data.table.id} tableName={data.table.name} fields={data.allFields} current={(data.table.permissions as { shared?: { enabled: boolean; fieldIds: string[] } }).shared} onClose={() => setShareDs(false)} onSaved={() => { setShareDs(false); router.refresh(); notify("Saved."); }} />}
       {dupOpen && <DuplicatesDialog tableId={data.table.id} tableName={data.table.name} fields={data.allFields} onClose={() => setDupOpen(false)} onMerged={() => { reload(); router.refresh(); }} />}
       {binOpen && <RecycleBin tableId={data.table.id} tableName={data.table.name} onClose={() => setBinOpen(false)} onRestored={() => router.refresh()} />}
       {confirm && confirm.body === "perm" ? <TablePermsDialog data={data} onClose={() => setConfirm(null)} onSaved={() => { setConfirm(null); router.refresh(); notify("Table permissions saved"); }} /> : confirm && (
         <Dialog isOpen onOpenChange={(o) => !o && setConfirm(null)} width={440} padding={6} purpose="form">
           <h2 style={{ fontSize: 17, fontWeight: 700, marginBottom: 8 }}>{confirm.title}</h2>
-          <p style={{ color: "var(--color-text-secondary)" }}>{confirm.body}</p>
+          <p style={{ color: "var(--color-text-secondary)", whiteSpace: "pre-line" }}>{confirm.body}</p>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20 }}>
             <Button label="Cancel" onClick={() => setConfirm(null)} />
             <Button label="Delete" variant="destructive" clickAction={async () => { await confirm.run(); setConfirm(null); }} />
