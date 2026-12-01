@@ -17,7 +17,7 @@ and 1 column and changes no existing rows. Only commands that were actually run 
 | Versions and history | Done | Versions with restore. Submission history records failures as well as successes. |
 | Uploads | Done | Session-bound claim, magic-byte sniffing, quotas, and a purge of unclaimed files. |
 | Designer | Done | Library, drag and drop, inspector, nested AND/OR logic, sections and layout blocks, signature, calculated blocks, live preview, settings, share with embed and QR, responses. |
-| Form template gallery | **Partial** | Forms can be duplicated; there is no gallery yet. |
+| Form template gallery | Done (1.1.1) | Save a form as a versioned organisation template; gallery with built-in starters; preview checks compatibility with the current table; install remaps fields, options and line items by name and type. See [`FORMS.md`](FORMS.md). |
 | **Relational Data Studio: cardinality** | Done | Enforced on both sides under row locks. Tightening is refused when existing data would break it. |
 | Relationship structures | Done | Self-reference, junction tables, and a visual relationship designer. See [`RELATIONSHIPS.md`](RELATIONSHIPS.md). |
 | Rich picker | Done | Choice view, display fields, dynamic filter, inline create. |
@@ -29,7 +29,7 @@ and 1 column and changes no existing rows. Only commands that were actually run 
 | Reversible field changes | Done | Dependency warnings before deleting a field; restorable deleted fields. |
 | Performance | Preserved | 200k rows: grid page 61 ms, filter 132 ms, search 921 ms, formula sort 3045 ms ([`PERFORMANCE.md`](PERFORMANCE.md)). |
 | **AI Connections** | Done | One screen with OpenAI, Claude, Gemini and Grok cards: auth method, capabilities, Test, Manage, Disconnect. Guided MCP setup. Organisation keys are optional, encrypted, verified spend-free and need opt-in. No cookie or CLI-token use. MCP is described as a tool connection, never as background inference. External-client tasks use `claim_agent_task` / `submit_agent_task_result` with review and lease expiry. |
-| AI System Architect | **Partial** | New deterministic system advisor: missing relationships, text dates and numbers, similar options, isolated tables, duplicates. It offers one-click reversible fixes, and the MCP tool `suggest_improvements`. The editable blueprint document was not built. |
+| AI System Architect | Done (1.1.1) | Editable visual blueprint: tables and fields, relationships with a diagram, forms, pages, automations (always off) and per-table permissions, validated live before building. A blank blueprint works without AI. Plus the deterministic advisor with reversible fixes and the MCP tool `suggest_improvements`. |
 | Application Studio | Done (scoped) | Engine form block (`formViewId`), validated by the architect. |
 | Automation and agents | Done | Triggers on form submitted and on record updated (with watched link fields). New `request_approval` step pauses a run until an approver decides, then resumes or cancels it. |
 | Industry acceptance (`industry-systems.test.ts`, 10 tests) | All three systems tested for: installing with passing checks; public and organisation forms; forged ids and duplicates refused; line items and nested creation; conditional counts and rollups; approval workflows; and a second organisation unable to reach records or forms by id. |
@@ -59,3 +59,41 @@ and 1 column and changes no existing rows. Only commands that were actually run 
 ```bash
 git tag -a v1.1.0 -m "Bang On OS 1.1.0" <release commit> && git push origin v1.1.0
 ```
+
+## 1.1.1 close-out (2026-12-01)
+
+No new migrations (still 27) and no new features beyond the outstanding V1.1 items.
+
+- **Blueprint:** see the AI System Architect row. Tests: `blueprint.test.ts` (real PostgreSQL) and the `closeout.spec.ts` browser journey.
+- **Form templates:** see the form template gallery row. Tests: `form-templates.test.ts` (4) and the `closeout.spec.ts` browser journey.
+- **Uploads:** `uploads-abuse.test.ts` (9) covers:
+  - empty, oversized, executable/script and mislabelled files;
+  - filename injection and bad sessions;
+  - files-per-response and bytes-per-response quotas;
+  - per-table anonymous throttling and closed forms;
+  - session-bound, single-use, cross-form file ownership;
+  - purge of unclaimed files (bytes deleted);
+  - record-attachment roles, organisation isolation, the 25 MB limit, safe content type, tamper detection and removal.
+- **Usability audit:** results across 94 owner screens and 82 reader and editor screens:
+  - no server errors, broken links or unlabelled controls;
+  - every flagged "dead" control was a selected toggle or tab, or a required-field prompt;
+  - the only console error is the deliberate 401 from the AI Connections "Check server" probe.
+
+  Defects fixed:
+  - the AI builder told people to add `ANTHROPIC_API_KEY` (it now points to AI Connections and offers a blank blueprint);
+  - the home screen still described templates with Production-suite wording;
+  - blueprint renames could rewrite the wrong table while two tables briefly shared a name;
+  - forms still on their default questions saved as empty templates.
+
+- **Gates:**
+  - typecheck and lint: 0 errors;
+  - Vitest: 273 of 273 (37 files);
+  - Playwright: 26 of 26 on a fresh demo database;
+  - `pnpm audit --prod`: 0 vulnerabilities;
+  - production build: passed.
+- **Production (authenticated):** still not verified. The hosted project has no demo or test login: its environment holds only database, auth, cron, storage and email flags. No account was created in production.
+- **External approvals, unchanged:**
+  - OpenAI "Sign in with ChatGPT" client approval;
+  - live provider inference is unverified (no subscription client credentials; metered keys are deliberately not requested, and paid usage stays off by default);
+  - `SECRET_ENCRYPTION_KEY` on the hosted project;
+  - transactional email is configured separately across the software catalogue.

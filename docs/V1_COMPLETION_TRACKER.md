@@ -168,16 +168,16 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Area | Status | Evidence |
 |---|---|---|
 | Forms Studio: one engine (share links, form views, apps, portals); public / signed-in / organisation / invitation / password access; published linked-record and people choices as signed refs (no enumeration, no forged ids), dynamic filters; nested creation and line items in one transaction with rollback; signed pre-fill/invite/update links; duplicates, idempotent re-submit, limits, one-per-respondent, closing; versions; submission history with failures; notifications; session-bound uploads with type sniffing, quotas, expiry, purge; designer (library, drag-and-drop canvas, inspector, live preview, settings, share with embed + QR, responses) | Done (browser-inspected; E2E journey in tests/e2e/v11.spec.ts) | forms-engine.test.ts (10), forms-automations.test.ts, screenshots |
-| Reusable form templates | Partial | duplicate a form view; no template gallery yet |
+| Reusable form templates | Done (1.1.1) | form-templates.test.ts (4), closeout.spec.ts |
 | Relational: cardinality both sides with row locks; tightening refused over bad data; self-reference; junction tables; conditional lookups/rollups/counts across levels; picker with choice view, display fields, dynamic filter, inline create; related-record panels with contextual creation; relationship diagram (create tables/relationships/junctions); duplicates + safe merge; bulk link; shared datasets + one-way cross-base links; dependency warnings; restorable fields; Airtable formula additions | Done | relational-studio.test.ts (13), formula-compat.test.ts |
 
 | AI Connections: one screen with OpenAI/Claude/Gemini/Grok cards (auth method, capabilities, Test, Manage, Disconnect); guided MCP setup; optional organisation keys, encrypted and verified spend-free with metered opt-in; external-client tasks (`claim_agent_task` / `submit_agent_task_result`, reviewed, 30-min lease, expiry recovery) | Done | ai-connections.test.ts (4), ai-router.test.ts; PERSONA/SWDR review (no cookie/CLI-token reuse, MCP not presented as inference) |
 | Live provider authentication | Partial | MCP OAuth 2.1 verified live against a local production build (discovery, DCR, PKCE + browser consent, token, initialize, tools/list, list_bases, unscoped write refused). Provider inference **not** verified: no subscription client credentials or approved keys available; metered keys deliberately not requested |
-| AI System Architect | Partial | deterministic advisor + one-click reversible fixes + MCP `suggest_improvements` (system-advisor.test.ts); editable blueprint document not built |
+| AI System Architect | Done (1.1.1) | editable visual blueprint (blueprint.test.ts, closeout.spec.ts) + deterministic advisor (system-advisor.test.ts) |
 | Application Studio | Done (scoped) | engine form block via `formViewId`, validated by architect |
 | Automation: form submitted / link-field watch triggers, `request_approval` step resuming or cancelling on decision | Done | automation-approvals.test.ts (2) |
-| Acceptance: Construction, Manufacturing, Recruitment Agency systems | Done | industry-systems.test.ts (10): forms, forged ids, duplicates, line items, rollups, approvals, second-org isolation. Concurrency, rollback, lease recovery, provider failure, revocation covered by platform suites (see release notes); upload quotas implemented but untested |
-| UX audit | Partial | guided tour of new studios with fixes; no full heuristic audit |
+| Acceptance: Construction, Manufacturing, Recruitment Agency systems | Done | industry-systems.test.ts (10): forms, forged ids, duplicates, line items, rollups, approvals, second-org isolation. Concurrency, rollback, lease recovery, provider failure, revocation covered by platform suites (see release notes); upload quotas tested in uploads-abuse.test.ts (1.1.1) |
+| UX audit | Done (1.1.1) | browser crawl: 94 owner screens (controls clicked) + 82 reader/editor screens; fixes listed in docs/RELEASE_V1.1.0.md |
 | Gates | Done | typecheck/lint 0 errors; Vitest 259/259 (34 files); E2E 24/24 fresh DB (one settings flake seen once, not reproduced in 6 isolated + 1 full run); audit 0; build ok |
 | Performance at 200k rows | Preserved | grid 61 ms, filter 132 ms, search 921 ms, formula sort 3045 ms (docs/PERFORMANCE.md) |
 | Upgrade 1.0.0 → 1.1.0 | Done | 120 → 123 tables, no row changes, 27 migrations; 0026 additive |
@@ -193,3 +193,13 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Production checks (unauthenticated) | Done | `/` and `/workforce` and `/setup` → `/login`; wrong password refused with a message; forgot-password page; `/workspace/ai` → login; invalid form token → 404; `/form/*` sends `frame-ancestors *`, other routes `X-Frame-Options: DENY`; 0 page JS errors; Vercel runtime errors in the last hour: none |
 | Production checks (authenticated) | Blocked (credentials) | hosted signup is invitation-only and no production login is available; the same journeys pass in CI E2E |
 | Tag and GitHub release v1.1.0 | Blocked (session permission) | command in docs/RELEASE_V1.1.0.md |
+
+### Close-out 1.1.1 (2026-12-01)
+| Item | Status | Evidence |
+|---|---|---|
+| Editable blueprint | Done | blueprint.test.ts, closeout.spec.ts |
+| Form template gallery | Done | form-templates.test.ts (4), closeout.spec.ts |
+| Usability audit of every screen | Done | crawl: 94 owner screens, 82 reader and 82 editor screens. Fixed: the AI builder's API-key message, stale Production wording on home, blueprint rename collision, empty templates from default-question forms |
+| Upload / quota / ownership / abuse tests | Done | uploads-abuse.test.ts (9) |
+| Gates | Done | lint/typecheck 0 errors; Vitest 273/273; E2E 26/26 fresh DB; audit 0; build ok |
+| Authenticated production verification | Blocked (no authorised credentials) | the hosted environment has no test/demo login; no production account was created |
