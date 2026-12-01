@@ -72,3 +72,15 @@ page 500, median of 3 runs, milliseconds:
 Compared with the 2026-11-20 SQL-fast-path run the results are within run-to-run noise (200k: page 61 vs 68 ms,
 search 996 vs 976 ms, formula sort 3.2 vs 3.0 s), so record-level access policies and field constraints added
 no measurable cost. Known limit unchanged: sorting 200,000 rows by a **formula** takes ~3 s (in-memory fallback).
+
+## V1.1 re-run (2026-12-01; cardinality checks, conditional roll-ups, shared datasets in place)
+
+Same command and machine class as the V1.0 run (page 500, median of 3, milliseconds):
+
+| Rows | Single record | Grid page (first) | Filter (select + number) | Sort (number) | Search | Sort by formula | Grid initial load |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 50,000 | 25 | 30 | 54 | 60 | 218 | 570 | 33 |
+| 100,000 | 27 | 49 | 82 | 78 | 485 | 1,368 | 50 |
+| 200,000 | 43 | 61 | 132 | 113 | 921 | 3,045 | 69 |
+
+Preserved or improved against V1.0 at every size (200k: page 61 vs 61 ms, filter 132 vs 149 ms, search 921 vs 996 ms).
