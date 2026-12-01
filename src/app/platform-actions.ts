@@ -271,8 +271,8 @@ export async function renameOrganisationAction(name: string) {
 export async function setBaseMemberAction(baseId: string, userId: string, role: string | null) {
   return toResult(async () => { const { setBaseMember } = await import("@/server/platform/members"); await setBaseMember(await requireContext(), baseId, userId, role); done(); });
 }
-export async function createPlatformTokenAction(name: string, scopes: string[]) {
-  return toResult(async () => { const { createPlatformToken } = await import("@/server/platform/api-v2"); const r = await createPlatformToken(await requireContext(), name, scopes); done(); return r; });
+export async function createPlatformTokenAction(name: string, scopes: string[], opts: { maxRole?: string; expiresInDays?: number | null } = {}) {
+  return toResult(async () => { const { createPlatformToken } = await import("@/server/platform/api-v2"); const r = await createPlatformToken(await requireContext(), name, scopes, opts); done(); return r; });
 }
 export async function revokePlatformTokenAction(id: string) {
   return toResult(async () => { const { revokePlatformToken } = await import("@/server/platform/api-v2"); await revokePlatformToken(await requireContext(), id); done(); });

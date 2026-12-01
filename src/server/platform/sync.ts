@@ -4,6 +4,7 @@
  * by source key (base_records.source_ref). Synced writes are import-origin, so they never fire
  * automations or external actions. Missing source rows are reported, never deleted.
  */
+import { safeFetcher } from "@/server/net/safe-fetch";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { and, eq, isNull } from "drizzle-orm";
@@ -22,9 +23,9 @@ import { createBaseFromSpec } from "./spec";
 
 export type SyncKind = "csv_url" | "airtable";
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
-let fetcher: Fetcher = (u, i) => fetch(u, i);
+let fetcher: Fetcher = safeFetcher;
 /** Test seam: integration tests stub the network (clearly mock-only). */
-export function __setSyncFetcher(f: Fetcher | null) { fetcher = f ?? ((u, i) => fetch(u, i)); }
+export function __setSyncFetcher(f: Fetcher | null) { fetcher = f ?? safeFetcher; }
 
 function privateAddr(ip: string): boolean {
   if (isIP(ip) === 6) return ip === "::1" || /^f[cd]/i.test(ip) || /^fe80/i.test(ip) || ip.startsWith("::ffff:") && privateAddr(ip.slice(7));

@@ -478,6 +478,20 @@ export const baseAutomations = pgTable("base_automations", {
   failCount: integer("fail_count").notNull().default(0),
 });
 
+/** Immutable history of automation definitions; runs record the version they executed. */
+export const automationVersions = pgTable("automation_versions", {
+  id: id(),
+  orgId: uuid("org_id").notNull(),
+  automationId: uuid("automation_id").notNull().references(() => baseAutomations.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  name: text("name").notNull(),
+  trigger: jsonb("trigger").$type<Record<string, unknown>>().notNull(),
+  actions: jsonb("actions").$type<Record<string, unknown>[]>().notNull(),
+  isEnabled: boolean("is_enabled").notNull(),
+  createdBy: uuid("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("automation_versions_one").on(t.automationId, t.version)]);
+
 /** External data syncs into a table (Airtable, CSV URL, another base table). Secrets are encrypted at rest. */
 export const syncSources = pgTable("sync_sources", {
   ...common(),
@@ -627,7 +641,10 @@ export const automationWaits = pgTable("automation_waits", {
   steps: jsonb("steps").$type<unknown[]>().notNull(),
   depth: integer("depth").notNull().default(0),
   runAt: ts("run_at").notNull(),
-  status: text("status").notNull().default("waiting"), // waiting | done | failed | cancelled
+  status: text("status").notNull().default("waiting"), // waiting | running | done | failed | cancelled
+  /** Lease start for the worker that claimed it; expired leases are recovered. */
+  claimedAt: ts("claimed_at"),
+  attempts: integer("attempts").notNull().default(0),
   createdAt: ts("created_at").notNull().defaultNow(),
   finishedAt: ts("finished_at"),
   error: text("error"),

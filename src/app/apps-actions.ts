@@ -57,8 +57,10 @@ export async function sampleRecordsAction(appId: string, tableId: string) {
     const { db } = await import("@/db"); const { baseTables } = await import("@/db/schema"); const { and, eq } = await import("drizzle-orm");
     const [t] = await db.select().from(baseTables).where(and(eq(baseTables.id, tableId), eq(baseTables.baseId, app.baseId))).limit(1);
     if (!t) throw new Error("Table not in this app's base.");
-    const v = await runView(ctx, "owner", tableId, {}, {});
+    const { baseAccess } = await import("@/server/platform/access");
+    const v = await runView(ctx, (await baseAccess(ctx, app.baseId)).role, tableId, {}, { limit: 30 });
     const pf = v.fields.find((f) => f.id === t.primaryFieldId) ?? v.fields[0];
+    if (!pf) return [];
     return v.rows.slice(0, 30).map((r) => ({ id: r.id, title: cellText(pf, r.values[pf.id]) || "Unnamed" }));
   });
 }

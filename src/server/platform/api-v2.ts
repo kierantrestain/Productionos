@@ -11,7 +11,7 @@ import { db } from "@/db";
 import { apiTokens, baseRecords, baseViews } from "@/db/schema";
 import type { FieldDefLite } from "@/lib/platform/fields";
 import type { Ctx } from "../auth/context";
-import { newToken, sha256 } from "../auth/password";
+import { authenticateToken, createToken, listTokens, revokeToken, TOKEN_SCOPES } from "../auth/tokens";
 import { contextForUser } from "../auth/sessions";
 import { audit } from "../audit";
 import { toResult, forbidden, invalid, notFound, type ActionResult } from "../errors";
@@ -20,33 +20,16 @@ import { runView } from "./query";
 import { createRecords, deleteRecords, updateRecord } from "./records";
 import { listBases, loadBaseStructure, tableContext, asLite } from "./schema";
 
-export const V2_SCOPES = ["bases:read", "schema:read", "records:read", "records:write"] as const;
-export type V2Scope = (typeof V2_SCOPES)[number];
-const PREFIX = "pat_";
+export const V2_SCOPES = TOKEN_SCOPES.api;
+export type V2Scope = string;
 const MAX_PAGE = 100;
 
-// ───────── Tokens ─────────
-export async function createPlatformToken(ctx: Ctx, name: string, scopes: string[]) {
-  if (!atLeast(ctx.platformRole, "creator")) throw forbidden("Only owners and creators can create API tokens.");
-  const n = name.trim(); if (!n || n.length > 80) throw invalid("Name the token (up to 80 characters).");
-  const clean = [...new Set(scopes)];
-  if (!clean.length || clean.some((s) => !V2_SCOPES.includes(s as V2Scope))) throw invalid(`Scopes must be from: ${V2_SCOPES.join(", ")}`);
-  const token = `${PREFIX}${newToken()}`;
-  const [t] = await db.insert(apiTokens).values({ orgId: ctx.orgId, name: n, tokenHash: sha256(token), scopes: clean, createdBy: ctx.userId }).returning();
-  await audit(db, ctx, "create_api_token", "api_tokens", t.id, { after: { name: n, scopes: clean, version: 2 } });
-  return { id: t.id, token };
+// ───────── Tokens (shared machine-credential service: src/server/auth/tokens.ts) ─────────
+export async function createPlatformToken(ctx: Ctx, name: string, scopes: string[], opts: { maxRole?: string; baseIds?: string[] | null; expiresInDays?: number | null } = {}) {
+  return createToken(ctx, { kind: "api", name, scopes, ...opts });
 }
-export async function listPlatformTokens(ctx: Ctx) {
-  const rows = await db.select().from(apiTokens).where(and(eq(apiTokens.orgId, ctx.orgId), isNull(apiTokens.revokedAt))).orderBy(desc(apiTokens.createdAt));
-  return rows.filter((t) => t.scopes.some((s) => V2_SCOPES.includes(s as V2Scope)) && (t.createdBy === ctx.userId || ctx.platformRole === "owner"))
-    .map((t) => ({ id: t.id, name: t.name, scopes: t.scopes, createdAt: t.createdAt.toISOString(), lastUsedAt: t.lastUsedAt?.toISOString() ?? null, mine: t.createdBy === ctx.userId }));
-}
-export async function revokePlatformToken(ctx: Ctx, id: string) {
-  const [t] = await db.select().from(apiTokens).where(and(eq(apiTokens.id, id), eq(apiTokens.orgId, ctx.orgId))).limit(1);
-  if (!t || (t.createdBy !== ctx.userId && ctx.platformRole !== "owner")) throw notFound();
-  await db.update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.id, id));
-  await audit(db, ctx, "revoke_api_token", "api_tokens", id, { meta: { name: t.name } });
-}
+export async function listPlatformTokens(ctx: Ctx) { return listTokens(ctx, "api"); }
+export async function revokePlatformToken(ctx: Ctx, id: string) { return revokeToken(ctx, id); }
 
 // ───────── Request plumbing ─────────
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -54,15 +37,8 @@ const err = (status: number, type: string, message: string) => json({ error: { t
 
 export async function authV2(req: Request, scope: V2Scope): Promise<Ctx | NextResponse> {
   const h = req.headers.get("authorization") ?? "";
-  const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
-  if (!token.startsWith(PREFIX)) return err(401, "AUTHENTICATION_REQUIRED", "Send a personal access token as `Authorization: Bearer pat_…`.");
-  const [t] = await db.select().from(apiTokens).where(and(eq(apiTokens.tokenHash, sha256(token)), isNull(apiTokens.revokedAt))).limit(1);
-  if (!t || !t.createdBy) return err(401, "INVALID_TOKEN", "The token is invalid or has been revoked.");
-  if (!t.scopes.includes(scope)) return err(403, "INSUFFICIENT_SCOPE", `This token lacks the ${scope} scope.`);
-  const ctx = await contextForUser(t.createdBy, t.orgId);
-  if (!ctx) return err(401, "INVALID_TOKEN", "The token's owner no longer has access to this workspace.");
-  await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, t.id));
-  return { ...ctx, name: `API: ${t.name}` };
+  const r = await authenticateToken(h.startsWith("Bearer ") ? h.slice(7).trim() : "", "api", scope);
+  return r.ok ? r.ctx : err(r.status, r.type, r.message);
 }
 
 /** Run a handler, mapping app errors to HTTP. */

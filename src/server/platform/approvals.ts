@@ -3,6 +3,7 @@
  * URLs directly: they file an approval. On approval the action runs with the APPROVER's permissions
  * (so an approval can't escalate access), the outcome is stored, and everything is audited.
  */
+import { safeFetcher } from "@/server/net/safe-fetch";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { baseApprovals } from "@/db/schema";
@@ -14,9 +15,9 @@ import { addComment, createRecords, updateRecord } from "./records";
 
 export type ApprovalKind = "create_record" | "update_record" | "add_comment" | "webhook" | "app_action" | "create_field" | "create_table";
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
-let fetcher: Fetcher = (u, i) => fetch(u, i);
+let fetcher: Fetcher = safeFetcher;
 /** Test seam (mock-only). */
-export function __setApprovalFetcher(f: Fetcher | null) { fetcher = f ?? ((u, i) => fetch(u, i)); }
+export function __setApprovalFetcher(f: Fetcher | null) { fetcher = f ?? safeFetcher; }
 
 export async function fileApproval(input: { orgId: string; baseId: string; source: "agent" | "automation"; sourceId?: string; threadId?: string; requestedBy?: string | null; kind: ApprovalKind; payload: Record<string, unknown>; summary: string }) {
   const [row] = await db.insert(baseApprovals).values({ ...input, summary: input.summary.slice(0, 500), requestedBy: input.requestedBy ?? null }).returning();

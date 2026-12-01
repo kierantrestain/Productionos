@@ -30,5 +30,24 @@ Playwright blocked — demo seed left `/login` redirecting to `/setup` (fixed in
 | Legacy tables archived to `legacy_production` schema (no data deleted) | Done | migration 0016 |
 | Package/env identity renamed to Bang On OS | Partial | package.json, .env.example, CLAUDE.md done; README/docs rewrite pending |
 
-## Phases 3–9
+## Phase 3 — Permission bypasses, tenant isolation, automation execution
+| Item | Status | Evidence |
+|---|---|---|
+| Automation snapshots no longer read as `owner`: runs use the creator's live base role | Done | automation-reliability.test.ts "never reads fields hidden…" |
+| Automated record creation obeys table/field permissions (removed `skipPermission`) | Done | "created records obey table create permissions" |
+| Identity revalidated every run (removed/suspended/demoted owners → `blocked`) | Done | "revalidates the owner at run time" |
+| Saving an automation transfers run identity to the saver (no borrowing an owner's rights) | Done | "saving someone else's automation…" |
+| Versioned definitions with history + restore-as-new-version | Done | migration 0017; same test |
+| Atomic run claiming, lease recovery, per-step checkpoints, permanent vs transient failures | Done | "concurrent workers run once", "retries from its checkpoint" |
+| Outbox retry/backoff/dead-letter; failures never reported as success | Done | "persistent failures back off and dead-letter" |
+| Webhook replay protection (Idempotency-Key / X-Delivery-Id), payload cap | Done | "webhook deliveries with the same Idempotency-Key" |
+| Timezone/DST-correct schedules (org or per-schedule IANA zone) | Done | "daily schedules use the local hour, across daylight-saving" |
+| Wait steps: lease recovery, retries with backoff, identity revalidation | Done | code review; covered indirectly |
+| Hostile two-organisation tests across bases, tables, fields, views, records, comments, search, links, automations, interfaces, agents, approvals, syncs, members, apps, API tokens | Done | tenant-isolation.test.ts (6 tests, ~70 hostile calls) |
+| Tokens: live creator identity, role ceiling (workspace + base), base allow-list, expiry, revocation | Done | tenant-isolation.test.ts API tokens; `src/server/auth/tokens.ts` |
+| SSRF: connect-time IP validation (anti-rebinding), redirect re-validation, credential stripping, size/time caps | Done | tests/unit/safe-fetch.test.ts; used by sync, approvals (webhooks), SSO |
+
+Test count after Phase 3: 141 Vitest (baseline 155 − 48 production-only tests removed with the suite + 34 new).
+
+## Phases 4–9
 Tracked below as they start.

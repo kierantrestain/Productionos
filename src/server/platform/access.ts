@@ -13,6 +13,9 @@ export const rank = (r?: string | null) => (r ? RANK[r] ?? 0 : 0);
 export const atLeast = (role: string, min?: string | null) => !min || rank(role) >= rank(min);
 export const FREE_ROLES = new Set(["commenter", "reader"]);
 
+/** Apply a role ceiling (API/MCP tokens): the effective role never exceeds the cap. */
+export const capRole = (role: string | null, cap?: string | null) => (!role || !cap ? role : rank(role) <= rank(cap) ? role : cap);
+
 export interface BaseAccess { base: typeof bases.$inferSelect; role: string }
 
 /**
@@ -31,10 +34,12 @@ export function effectiveRole(visibility: string, workspaceRole: string | undefi
 
 export async function baseAccess(ctx: Ctx, baseId: string, tx: DbOrTx = db): Promise<BaseAccess> {
   if (!/^[0-9a-f-]{36}$/i.test(baseId)) throw notFound("Base not found.");
+  // Machine credentials and automation identities may be restricted to specific bases.
+  if (ctx.baseScope && !ctx.baseScope.includes(baseId)) throw notFound("Base not found.");
   const [b] = await tx.select().from(bases).where(and(eq(bases.id, baseId), eq(bases.orgId, ctx.orgId), isNull(bases.archivedAt))).limit(1);
   if (!b) throw notFound("Base not found.");
   const [m] = await tx.select().from(baseMembers).where(and(eq(baseMembers.baseId, baseId), eq(baseMembers.userId, ctx.userId))).limit(1);
-  const role = effectiveRole(b.visibility, ctx.platformRole, m?.role);
+  const role = capRole(effectiveRole(b.visibility, ctx.platformRole, m?.role), ctx.roleCap);
   if (!role || rank(role) < 1) throw notFound("Base not found.");
   return { base: b, role };
 }
@@ -43,10 +48,12 @@ export async function baseAccess(ctx: Ctx, baseId: string, tx: DbOrTx = db): Pro
 export async function baseRoles(ctx: Ctx, baseIds: string[], tx: DbOrTx = db): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!baseIds.length) return out;
-  const rows = await tx.select({ id: bases.id, visibility: bases.visibility }).from(bases).where(and(inArray(bases.id, baseIds), eq(bases.orgId, ctx.orgId), isNull(bases.archivedAt)));
+  const scoped = ctx.baseScope ? baseIds.filter((id) => ctx.baseScope!.includes(id)) : baseIds;
+  if (!scoped.length) return out;
+  const rows = await tx.select({ id: bases.id, visibility: bases.visibility }).from(bases).where(and(inArray(bases.id, scoped), eq(bases.orgId, ctx.orgId), isNull(bases.archivedAt)));
   const members = await tx.select().from(baseMembers).where(and(inArray(baseMembers.baseId, baseIds), eq(baseMembers.userId, ctx.userId)));
   for (const b of rows) {
-    const r = effectiveRole(b.visibility, ctx.platformRole, members.find((m) => m.baseId === b.id)?.role);
+    const r = capRole(effectiveRole(b.visibility, ctx.platformRole, members.find((m) => m.baseId === b.id)?.role), ctx.roleCap);
     if (r && rank(r) >= 1) out.set(b.id, r);
   }
   return out;

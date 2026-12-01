@@ -5,6 +5,7 @@
  * time with the configured least-privilege platform role. Owners can always use password sign-in
  * (break-glass) even when SSO is enforced.
  */
+import { safeFetcher } from "@/server/net/safe-fetch";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -17,9 +18,9 @@ import type { Ctx } from "./context";
 
 type Discovery = { issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string };
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
-let fetcher: Fetcher = (u, i) => fetch(u, i);
+let fetcher: Fetcher = safeFetcher;
 /** Test seam (mock-only integration tests). */
-export function __setSsoFetcher(f: Fetcher | null) { fetcher = f ?? ((u, i) => fetch(u, i)); }
+export function __setSsoFetcher(f: Fetcher | null) { fetcher = f ?? safeFetcher; }
 let jwksFactory = (uri: string) => createRemoteJWKSet(new URL(uri));
 export function __setJwks(f: ((uri: string) => ReturnType<typeof createRemoteJWKSet>) | null) { jwksFactory = f ?? ((uri) => createRemoteJWKSet(new URL(uri))); }
 

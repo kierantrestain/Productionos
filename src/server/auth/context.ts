@@ -20,6 +20,8 @@ export interface Ctx {
    * capped role; base access is limited to these bases.
    */
   baseScope?: string[] | null;
+  /** Ceiling on effective base roles (API/MCP tokens are capped at their configured role). */
+  roleCap?: string | null;
   /** How the request was authenticated. */
   via?: "session" | "api_token" | "mcp_token" | "automation" | "system";
 }

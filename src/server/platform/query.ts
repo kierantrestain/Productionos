@@ -10,6 +10,7 @@ import { displayValue, type FieldDefLite, type FieldOptions, type FieldType } fr
 import { evaluate, parse, references, type Ast } from "@/lib/platform/formula";
 import type { Ctx } from "../auth/context";
 import { fieldVisible } from "./access";
+import { notFound } from "../errors";
 
 type Rec = typeof baseRecords.$inferSelect;
 interface TableState { table: typeof baseTables.$inferSelect; fields: FieldDefLite[]; records: Rec[]; byId: Map<string, Rec>; values?: Map<string, Record<string, unknown>> }
@@ -37,7 +38,7 @@ export class Computer {
   async load(tableId: string): Promise<TableState> {
     const hit = this.tables.get(tableId); if (hit) return hit;
     const [table] = await db.select().from(baseTables).where(and(eq(baseTables.id, tableId), eq(baseTables.orgId, this.ctx.orgId))).limit(1);
-    if (!table) throw new Error("table missing");
+    if (!table) throw notFound("Table not found.");
     this.baseId ??= table.baseId;
     if (table.baseId !== this.baseId) {
       // Cross-base reference (only possible through tampered options): expose nothing from it.
