@@ -57,3 +57,18 @@ Measured locally on 2026-11-20 (`pnpm tsx scripts/bench-views.ts 50000 100000 20
 Before this change a 100,000-row grid page took ~830 ms and search ~2.4 s; 200,000-row search took ~5 s.
 Large-table search covers stored values, select names, people and linked records' names among the
 fields the viewer can see; formula/lookup results are searched on smaller tables only.
+
+## V1.0 re-run (2026-12-01, release candidate; record-level policies, constraints and reporting in place)
+
+`pnpm tsx scripts/bench-views.ts 50000 100000 200000` against a local PostgreSQL 16 (4 vCPU container),
+page 500, median of 3 runs, milliseconds:
+
+| Rows | Single record | Grid page (first) | Filter (select + number) | Sort (number) | Search | Sort by formula (in-memory fallback) | Grid initial load | Payload |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 50,000 | 18 | 35 | 48 | 54 | 255 | 663 | 47 | 252 KB |
+| 100,000 | 30 | 42 | 95 | 89 | 498 | 1,353 | 46 | 252 KB |
+| 200,000 | 36 | 61 | 149 | 128 | 996 | 3,190 | 54 | 252 KB |
+
+Compared with the 2026-11-20 SQL-fast-path run the results are within run-to-run noise (200k: page 61 vs 68 ms,
+search 996 vs 976 ms, formula sort 3.2 vs 3.0 s), so record-level access policies and field constraints added
+no measurable cost. Known limit unchanged: sorting 200,000 rows by a **formula** takes ~3 s (in-memory fallback).

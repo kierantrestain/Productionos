@@ -64,7 +64,7 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Capability detection, connection test, routing, usage log, monthly budget, cancellation (AbortSignal), bounded retries | Done | ai-router.test.ts; Settings → AI & external clients |
 | Honest statuses for Claude/Gemini/Grok subscriptions (not usable by third-party apps → MCP) | Done | "honest provider statuses" |
 | Sign in with ChatGPT | Blocked (external) | Implemented (PKCE, refresh, revocation, encrypted tokens; mock-tested). Needs OpenAI-issued `OPENAI_SIWC_CLIENT_ID` and OpenAI approval for hosted commercial use |
-| MCP server (Streamable HTTP JSON-RPC) with 12 tools over the permission-checked service layer | Done | mcp.test.ts |
+| MCP server (Streamable HTTP JSON-RPC) with 16 tools over the permission-checked service layer | Done | mcp.test.ts |
 | MCP auth: scoped, role-capped, expiring bearer tokens + OAuth 2.1 (DCR, PKCE S256, rotating refresh with reuse detection, revocation, RFC 8414/9728 metadata, consent screen) | Done | mcp.test.ts OAuth tests |
 | Deletions and schema changes from MCP are approvals; machine credentials can never approve | Done | mcp.test.ts; approvals.ts |
 | Real external-client connectivity (Claude.ai / ChatGPT connector against the deployed server) | Todo | requires deployment + a live client session |
@@ -100,21 +100,55 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Item | Status | Evidence |
 |---|---|---|
 | 12-column builder, components, bindings, page hierarchy, autosave, publish, immutable versions, rollback | Done (pre-existing) | E2E apps.spec |
-| Undo/redo (buttons + Ctrl/⌘+Z, Shift+Z / Y; 50 steps) | Done (typecheck/lint; not yet browser-tested) | builder.tsx |
+| Undo/redo (buttons + Ctrl/⌘+Z, Shift+Z / Y; 50 steps) | Done | E2E studios.spec "undo/redo, theme, variables…" (real browser) |
 | Portable versioned packages (export/import, ids tokenised, no records/secrets), clone | Done | app-packages.test.ts |
 | Organisation templates: save any system, versions, preview, install | Done | app-packages.test.ts |
 | Staging channel, diffs, owner-approval publish policy | Done | app-packages.test.ts |
-| Theme controls (logo, typography, spacing), variables/expressions, action chains, tabs/drawers/modals | Todo | — |
+| Theme controls (accent, logo, typography, spacing, corners), sanitised server-side | Done | app-expressions.test.ts; E2E studios.spec (serif font reaches the published app) |
+| App variables, button `set_variable`, conditional visibility, `{{ }}` expressions (formula language, viewer's field visibility) | Done | app-expressions.test.ts (4); E2E studios.spec (`Region NORTH` → `?v_region=south` → `Region SOUTH`) |
+| Responsive device previews in the builder | Done (pre-existing) | builder "Device preview" |
 
-## CONTINUATION POINT (usage limit reached 2026-12-01)
-The template specialist stopped on the provider usage limit before writing any files (nothing to review).
-Next steps, in order:
-1. Phase 7: 12 business system templates → `src/server/apps/system-templates.ts` registered in `APP_TEMPLATES`,
-   with `tests/integration/system-templates.test.ts` asserting acceptance for every template.
-2. Phase 6: agent task board/queue/schedules/handoffs/learning; automation loops/parallel/sub-workflows/test runs;
-   REST/Airtable integration hardening + OpenAPI expansion; cross-table/scheduled reports.
-3. Phase 5c remaining: theme controls, variables/expressions, action chains.
-4. Phase 8–9: README/docs rewrite, self-host install verification, benchmarks, full gates, deploy to Vercel
-   with version/commit in `/api/health`, production browser verification, release report.
-Verified gates at this point: typecheck ✅, lint ✅, 170 Vitest ✅ (last full run 157 + 13 since in targeted runs),
-CI green except E2E flake fixed in 936d14b (rerun pending).
+## Phase 6 — Agents, automation, integrations, reporting
+| Item | Status | Evidence |
+|---|---|---|
+| Agent Studio: persistent task board, departments/objectives, delegated ceilings (live assigner ∩ agent maxRole), scheduled + event tasks, leases and crash recovery, dependencies, cancellation, step budgets that pause (never fail), one-level handoffs, reviewed knowledge with bounded learning and regression retirement, workspace assistant (read-only, accessible bases only) | Done (mock-only model) | agent-workforce.test.ts (9); E2E studios.spec workforce page |
+| Automation Studio: variables/transformations, for-each with per-item checkpoints, parallel branches, callable sub-workflows with cycle refusal, versioned definitions, step recovery, run history; permission revalidated per run | Done | automation-studio.test.ts (4); automation-reliability.test.ts (10) |
+| Integration Studio: CSV, Airtable (read-only) and REST JSON sources; pagination; SSRF guard; field mapping; reconciliation with keep-local / source-wins and a conflict report; UI for all of it | Done (network mock-only) | integration-sync.test.ts (2); platform-services.test.ts |
+| REST API v2 expanded: apps, field creation, automation run (idempotency key), approvals, agent tasks; scopes + role ceiling enforced; OpenAPI 2.1.0 | Done | api-v2-expanded.test.ts (3, through the real route handlers with real tokens) |
+| MCP: 16 tools over the permission-checked service layer | Done | mcp.test.ts |
+| Composio optional | Done | connectors.test.ts; "not configured" state in E2E ux.spec |
+| Reporting Studio: dashboards; count/sum/avg/median/min/max/distinct; date-range filters; cross-table grouping through links; drill-down to records (viewer's permissions); scheduled reports (daily/weekly/monthly, per-recipient permissions, once per period, creator re-validated, blocked runs recorded); in-app notifications (reports, agent task done/failed) on My Work | Done (email "not configured" path) | reporting-studio.test.ts (5); E2E studios.spec reporting journey |
+| Cross-base relationships / governed shared datasets | Todo (not in V1.0 scope) | — |
+
+## Phase 7 — Business system templates
+| Item | Status | Evidence |
+|---|---|---|
+| 12 business systems: Agency CRM + CRM, project management, inventory, procurement, recruitment, employee onboarding, asset management, field operations, quality management, customer support, expense approvals (+ client portal). Fictional "(demo)" data, at most one automation enabled each, every binding resolves | Done | system-templates.test.ts (16 incl. per-template acceptance); E2E apps.spec (Agency CRM operated in the browser) |
+
+## Phase 8 — Hosted and self-hosted verification (2026-12-01)
+| Item | Status | Evidence |
+|---|---|---|
+| Docker self-host from a clean export of HEAD: image build → `docker compose up` → 26 migrations on start → health → HTTPS via Caddy → `/` → `/setup` → wrong token refused → first owner created → `/setup` closed → base from template → job runner 200 (401 without secret) → backup container wrote a dump | Done | run in this container with Docker 29.9.3 (build needed the sandbox proxy CA via the Dockerfile's `ca` secret and `--network host`; not needed on a normal host) |
+| `install.sh` generates SETUP_TOKEN and NEXT_PUBLIC_APP_URL and prints the token; option 2 marked optional/metered | Done | install.sh; installer run produced both |
+| Backup → restore → re-migrate | Done | backup.sh + restore.sh: checksum OK, users/records/apps/audit counts identical (7/90/4/49), re-running migrations is a no-op |
+| Upgrade from the current production code (77bdefc, 16 migrations) to V1.0 (26 migrations) | Done | old code migrated + demo-seeded a DB (103 tables, 1,769 rows); after upgrading every table still exists (public or `legacy_production`) with identical row counts — 0 rows lost |
+| Hosted onboarding (open signup, register org, sign back in, reset never reveals accounts) | Done | E2E auth.spec |
+| Benchmarks 50k/100k/200k | Done | docs/PERFORMANCE.md "V1.0 re-run": 200k rows → grid page 61 ms, filter 149 ms, search 996 ms; no regression vs 2026-11-20 |
+| Production Suite independence | Done | no code reads `legacy_production`; no suite URLs, roles, presets or templates remain (last presets removed in this phase); suite lives in kierantrestain/Production-suite |
+| Dependency audit | Done | `pnpm audit --prod`: 0 known vulnerabilities (postcss/uuid/cross-spawn pinned). Dev-only: 1 moderate (esbuild inside drizzle-kit's loader; affects esbuild's dev server, which is not used) |
+| Provider eligibility re-checked against official docs | Done | docs/AI_PROVIDERS.md "Official sources" |
+
+## Phase 9 — Testing and release
+| Gate | Result |
+|---|---|
+| typecheck | ✅ 0 errors |
+| lint | ✅ 0 errors |
+| Vitest | ✅ 213/213 (27 files) — baseline was 155 |
+| E2E (Playwright, production build, fresh demo seed) | ✅ 21/21 |
+| Intermittent failures investigated | platform.spec: test reloaded before the cell save finished (`networkidle` resolves immediately when already idle) → wait for the save response; grid now warns before unload while saving. agent-workforce: assertion matched "42" inside random UUIDs → word-boundary match |
+
+### External dependencies (not blockers for self-hosted or private-model use)
+- ChatGPT plan inference on the hosted service needs OpenAI to accept Bang On OS as a Sign in with ChatGPT client (`OPENAI_SIWC_CLIENT_ID`).
+- Real email delivery needs a mail provider (`ENABLE_REAL_EMAIL=false` on the hosted project today); scheduled reports and invitations record "not configured" honestly until then.
+- Encrypted credential storage (Airtable/REST sync tokens, ChatGPT connections) needs `SECRET_ENCRYPTION_KEY` on the hosted project.
+- Live external-client MCP connection (Claude.ai / ChatGPT connector) needs a person to connect their own client to the deployed server.
