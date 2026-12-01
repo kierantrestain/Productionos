@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog } from "@/components/ui/modal";
-import { Monitor, Tablet, Smartphone, Play, Upload, History, Grid2x2, Trash2, Copy, ArrowLeft, ArrowRight, Plus, Gauge, BarChart3, Table2, Kanban, Activity, Heading, Text, Minus, FormInput, MousePointerClick, FileText, Search, CalendarDays, LayoutGrid, Target, ListFilter, ChevronUp, ChevronDown, Settings, Sparkles } from "lucide-react";
+import { Monitor, Tablet, Smartphone, Play, Upload, History, Grid2x2, Trash2, Copy, ArrowLeft, ArrowRight, Plus, Gauge, BarChart3, Table2, Kanban, Activity, Heading, Text, Minus, FormInput, MousePointerClick, FileText, Search, CalendarDays, LayoutGrid, Target, ListFilter, ChevronUp, ChevronDown, Settings, Sparkles, Undo2, Redo2 } from "lucide-react";
 import { defaultProps, newId, PALETTE, slugify, type AppConfig, type Component, type ComponentType, type Page } from "@/lib/apps/types";
 import type { ComponentData } from "@/server/apps/data";
 import { cloneAppAction, diffAppAction, exportPackageAction, listVersionsAction, previewDataAction, requestPublishAction, rollbackAppAction, sampleRecordsAction, saveAsTemplateAction, saveDraftAction, stageAppAction, updateAppMetaAction } from "@/app/apps-actions";
@@ -44,6 +44,27 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
   const notify = (m: string) => { setToast(m); setTimeout(() => setToast(""), 3500); };
   const updatePage = useCallback((fn: (p: Page) => Page) => setConfig((c) => ({ ...c, pages: c.pages.map((p) => (p.id === pageId ? fn(p) : p)) })), [pageId]);
   const updateComp = (comp: Component) => updatePage((p) => ({ ...p, components: p.components.map((c) => (c.id === comp.id ? comp : c)) }));
+
+  // Undo/redo: every config change (drag, resize, inspector edit, add/remove) is one step; 50 steps kept.
+  const hist = useRef<{ past: AppConfig[]; future: AppConfig[]; prev: AppConfig; replaying: boolean }>({ past: [], future: [], prev: config, replaying: false });
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const h = hist.current;
+    if (h.replaying) { h.replaying = false; h.prev = config; bump((n) => n + 1); return; }
+    if (h.prev !== config) { h.past = [...h.past.slice(-49), h.prev]; h.future = []; h.prev = config; bump((n) => n + 1); }
+  }, [config]);
+  const undo = useCallback(() => { const h = hist.current; const last = h.past.at(-1); if (!last) return; h.past = h.past.slice(0, -1); h.future = [h.prev, ...h.future].slice(0, 50); h.replaying = true; setConfig(last); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const redo = useCallback(() => { const h = hist.current; const next = h.future[0]; if (!next) return; h.future = h.future.slice(1); h.past = [...h.past, h.prev].slice(-50); h.replaying = true; setConfig(next); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return; // native field undo wins
+      const mod = e.metaKey || e.ctrlKey; if (!mod) return;
+      if (e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+    };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
 
   // Autosave (debounced) with optimistic revision check.
   useEffect(() => {
@@ -151,6 +172,8 @@ export function Builder({ app, initial, meta }: { app: AppInfo; initial: AppConf
           {([["desktop", Monitor], ["tablet", Tablet], ["mobile", Smartphone]] as const).map(([d, I]) => <button key={d} type="button" className={device === d ? "on" : ""} aria-pressed={device === d} aria-label={d} onClick={() => setDevice(d)} style={{ border: 0, background: device === d ? "var(--color-accent)" : "transparent", color: device === d ? "#fff" : "inherit", borderRadius: 8, padding: "5px 10px", cursor: "pointer" }}><I size={16} /></button>)}
         </div>
         <a href={`/a/${app.slug}/${page?.kind === "detail" && rc.recordId ? `${page.slug}/${rc.recordId}` : page?.slug ?? ""}?preview=1`} target="_blank" rel="noopener" className="ap-outline-btn" style={{ borderColor: "var(--color-border)", color: "inherit" }}><Play size={14} />Preview</a>
+        <button type="button" className="p-tbtn" aria-label="Undo" title="Undo (Ctrl/⌘+Z)" disabled={!hist.current.past.length} onClick={undo}><Undo2 size={15} /></button>
+        <button type="button" className="p-tbtn" aria-label="Redo" title="Redo (Ctrl/⌘+Shift+Z)" disabled={!hist.current.future.length} onClick={redo}><Redo2 size={15} /></button>
         <Button label="AI changes" icon={<Sparkles size={15} />} onClick={() => setDialog("architect")} />
         <DropdownMenu menuWidth={220} items={[
           { label: "Export package (.json)", onClick: async () => { const r = await exportPackageAction(app.id); if (!r.ok) return notify(r.error); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" })); a.download = `${app.slug}.bangon.json`; a.click(); } },

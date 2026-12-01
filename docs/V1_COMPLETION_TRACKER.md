@@ -96,5 +96,25 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Builder UI: AI changes panel (describe/review/apply/acceptance), inspect & repair, history with rollback | Done | builder → "AI changes" |
 | Requirements from documents/spreadsheets as planner input | Partial | CSV/Excel import builds tables; planner takes text only |
 
-## Phases 5c–9
-Tracked below as they start.
+## Phase 5c — Application Studio
+| Item | Status | Evidence |
+|---|---|---|
+| 12-column builder, components, bindings, page hierarchy, autosave, publish, immutable versions, rollback | Done (pre-existing) | E2E apps.spec |
+| Undo/redo (buttons + Ctrl/⌘+Z, Shift+Z / Y; 50 steps) | Done (typecheck/lint; not yet browser-tested) | builder.tsx |
+| Portable versioned packages (export/import, ids tokenised, no records/secrets), clone | Done | app-packages.test.ts |
+| Organisation templates: save any system, versions, preview, install | Done | app-packages.test.ts |
+| Staging channel, diffs, owner-approval publish policy | Done | app-packages.test.ts |
+| Theme controls (logo, typography, spacing), variables/expressions, action chains, tabs/drawers/modals | Todo | — |
+
+## CONTINUATION POINT (usage limit reached 2026-12-01)
+The template specialist stopped on the provider usage limit before writing any files (nothing to review).
+Next steps, in order:
+1. Phase 7: 12 business system templates → `src/server/apps/system-templates.ts` registered in `APP_TEMPLATES`,
+   with `tests/integration/system-templates.test.ts` asserting acceptance for every template.
+2. Phase 6: agent task board/queue/schedules/handoffs/learning; automation loops/parallel/sub-workflows/test runs;
+   REST/Airtable integration hardening + OpenAPI expansion; cross-table/scheduled reports.
+3. Phase 5c remaining: theme controls, variables/expressions, action chains.
+4. Phase 8–9: README/docs rewrite, self-host install verification, benchmarks, full gates, deploy to Vercel
+   with version/commit in `/api/health`, production browser verification, release report.
+Verified gates at this point: typecheck ✅, lint ✅, 170 Vitest ✅ (last full run 157 + 13 since in targeted runs),
+CI green except E2E flake fixed in 936d14b (rerun pending).
