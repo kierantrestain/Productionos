@@ -11,6 +11,8 @@ export interface Storage {
   name: string;
   put(key: string, bytes: Buffer, contentType: string): Promise<void>;
   get(key: string): Promise<Buffer>;
+  /** Remove an object (used to purge abandoned uploads). */
+  delete(key: string): Promise<void>;
 }
 
 const safeKey = (key: string) => {
@@ -27,6 +29,7 @@ class LocalStorage implements Storage {
     await writeFile(p, bytes, { mode: 0o600 });
   }
   async get(key: string) { return readFile(path.join(this.root, safeKey(key))); }
+  async delete(key: string) { const { rm } = await import("node:fs/promises"); await rm(path.join(this.root, safeKey(key)), { force: true }); }
 }
 
 class S3Storage implements Storage {
@@ -45,6 +48,10 @@ class S3Storage implements Storage {
     const r = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: safeKey(key) }));
     return Buffer.from(await r.Body!.transformToByteArray());
   }
+  async delete(key: string) {
+    const { DeleteObjectCommand } = await import("@aws-sdk/client-s3");
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: safeKey(key) }));
+  }
 }
 
 export class DbStorage implements Storage {
@@ -61,6 +68,12 @@ export class DbStorage implements Storage {
     const [r] = await db.select().from(fileBlobs).where(eq(fileBlobs.storageKey, safeKey(key))).limit(1);
     if (!r) throw new Error("File not found in storage");
     return Buffer.from(r.bytes);
+  }
+  async delete(key: string) {
+    const { db } = await import("@/db");
+    const { fileBlobs } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    await db.delete(fileBlobs).where(eq(fileBlobs.storageKey, safeKey(key)));
   }
 }
 

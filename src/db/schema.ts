@@ -651,6 +651,8 @@ export const baseAttachments = pgTable("base_attachments", {
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
   deletedAt: ts("deleted_at"),
+  /** Public form uploads: hash of the form session that uploaded it; only that session can attach it. */
+  claimHash: text("claim_hash"),
 }, (t) => [index("base_attachments_record").on(t.recordId)]);
 
 /** Automation runs paused by a "wait" step: the remaining steps resume for the record at run_at. */
@@ -892,5 +894,42 @@ export const notifications = pgTable("notifications", {
   href: text("href"),
   dedupeKey: text("dedupe_key"),
   readAt: ts("read_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** Installation-wide secrets generated on first use (e.g. the key that signs form links). */
+export const systemSecrets = pgTable("system_secrets", {
+  name: text("name").primaryKey(),
+  value: text("value").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** Every form submission attempt: idempotency, response limits, history and failure reporting. */
+export const formSubmissions = pgTable("form_submissions", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  viewId: uuid("view_id").notNull().references(() => baseViews.id, { onDelete: "cascade" }),
+  tableId: uuid("table_id").notNull(),
+  recordId: uuid("record_id"),
+  mode: text("mode").notNull().default("create"), // create | update
+  status: text("status").notNull(), // accepted | rejected
+  error: text("error"),
+  submissionKey: text("submission_key"),
+  respondentUserId: uuid("respondent_user_id"),
+  respondentKey: text("respondent_key"),
+  linkNonce: text("link_nonce"),
+  version: integer("version"),
+  related: jsonb("related").$type<{ tableId: string; recordId: string; kind: string }[]>().notNull().default([]),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** Published form versions (the live form is the newest; older ones can be restored). */
+export const formVersions = pgTable("form_versions", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  viewId: uuid("view_id").notNull().references(() => baseViews.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+  publishedBy: uuid("published_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });

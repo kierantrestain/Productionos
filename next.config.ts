@@ -26,7 +26,12 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["postgres"],
   experimental: { serverActions: { bodySizeLimit: "25mb" } },
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    // Forms can be embedded on any site; everything else refuses to be framed.
+    const formHeaders = securityHeaders.filter((h) => h.key !== "X-Frame-Options");
+    return [
+      { source: "/((?!form/).*)", headers: securityHeaders },
+      { source: "/form/:path*", headers: [...formHeaders, { key: "Content-Security-Policy", value: "frame-ancestors *" }] },
+    ];
   },
 };
 

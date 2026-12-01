@@ -23,7 +23,8 @@ import { ImportDialog } from "./import-dialog";
 import { AddTableMenu, FieldTypePicker, TableSwitcher } from "./table-tools";
 import { AiBuilderDialog } from "./ai-builder";
 import type { FieldOptions, FieldType } from "@/lib/platform/fields";
-import { CalendarView, FormView, GalleryView, KanbanView, ListView, TimelineView } from "./views";
+import { CalendarView, GalleryView, KanbanView, ListView, TimelineView } from "./views";
+import { FormDesigner } from "@/components/forms/form-designer";
 import { toServerValue } from "./cells";
 import type { BaseData, ClientField, ClientRow } from "./types";
 import { promptDialog } from "@/components/ui/dialogs";
@@ -252,7 +253,7 @@ export function BaseApp({ data }: { data: BaseData }) {
           {view.type === "gallery" && <GalleryView {...viewProps} />}
           {view.type === "timeline" && <TimelineView {...viewProps} />}
           {view.type === "list" && <ListView {...viewProps} />}
-          {view.type === "form" && <FormView {...viewProps} color={data.base.color} onSubmit={async (vals) => { const r = await createRecordsAction(data.table.id, [vals]); if (!r.ok) return r.error; reload(); return null; }} />}
+          {view.type === "form" && <FormDesigner viewId={data.view.id} viewName={data.view.name} config={config} onConfig={(p) => onConfig(p as ViewConfig)} canEdit={data.view.canEdit && data.can.schema} color={data.base.color} allFields={data.allFields} />}
         </main>
       </div>
 

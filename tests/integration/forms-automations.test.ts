@@ -153,14 +153,16 @@ describe("public form file uploads", () => {
     const [v] = await db.insert(baseViews).values({ orgId, tableId: T.Requests, name: "With files", type: "form", createdBy: owner.userId, config: { form: { fields: [{ fieldId: F.Title, required: true }, { fieldId: fileField.id }] } } }).returning();
     const token = (await updateView(owner, v.id, { share: true })).shareToken!;
     const png = { name: "shot.png", type: "image/png", bytes: Buffer.from("89504e470d0a1a0a", "hex") };
-    await expect(uploadPublicFormFile(token, F.Title, png)).rejects.toThrow(/doesn't accept files/);
-    await expect(uploadPublicFormFile(token, fileField.id, { name: "x.html", type: "text/html", bytes: Buffer.from("<b>") })).rejects.toThrow(/isn't allowed/);
-    await expect(uploadPublicFormFile(token, fileField.id, { ...png, bytes: Buffer.alloc(11 * 1024 * 1024) })).rejects.toThrow(/10 MB/);
-    const up = await uploadPublicFormFile(token, fileField.id, png);
-    const sub = await submitPublicForm(token, { [F.Title]: "With a screenshot", [fileField.id]: [{ id: up.id }] });
+    // Uploads are bound to the form session that made them (V1.1).
+    const s = { session: "test-session-0123456789" };
+    await expect(uploadPublicFormFile(token, F.Title, png, s)).rejects.toThrow(/doesn't accept files/);
+    await expect(uploadPublicFormFile(token, fileField.id, { name: "x.html", type: "text/html", bytes: Buffer.from("<b>") }, s)).rejects.toThrow(/isn't allowed/);
+    await expect(uploadPublicFormFile(token, fileField.id, { ...png, bytes: Buffer.alloc(11 * 1024 * 1024) }, s)).rejects.toThrow(/10 MB/);
+    const up = await uploadPublicFormFile(token, fileField.id, png, s);
+    const sub = await submitPublicForm(token, { [F.Title]: "With a screenshot", [fileField.id]: [{ id: up.id }] }, s);
     const row = (await runView(owner, "owner", T.Requests, {}, { recordIds: [sub.id] })).rows[0];
     expect((row.values[fileField.id] as { id: string }[]).map((x) => x.id)).toEqual([up.id]);
-    await expect(submitPublicForm(token, { [F.Title]: "Reuse", [fileField.id]: [{ id: up.id }] })).rejects.toThrow(/expired or isn't part/);
+    await expect(submitPublicForm(token, { [F.Title]: "Reuse", [fileField.id]: [{ id: up.id }] }, s)).rejects.toThrow(/expired or isn't part/);
   });
 });
 
