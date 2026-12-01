@@ -249,7 +249,14 @@ export async function runAgentTasks(opts: { limit?: number; orgId?: string } = {
 async function executeTask(id: string): Promise<string> {
   const [t] = await db.select().from(agentTasks).where(eq(agentTasks.id, id));
   const [agent] = await db.select().from(baseAgents).where(eq(baseAgents.id, t.agentId));
-  const finish = async (status: string, extra: Partial<Task> = {}) => { await db.update(agentTasks).set({ status, leaseUntil: null, finishedAt: ["done", "failed", "cancelled"].includes(status) ? new Date() : null, ...extra }).where(eq(agentTasks.id, id)); return status; };
+  const finish = async (status: string, extra: Partial<Task> = {}) => {
+    await db.update(agentTasks).set({ status, leaseUntil: null, finishedAt: ["done", "failed", "cancelled"].includes(status) ? new Date() : null, ...extra }).where(eq(agentTasks.id, id));
+    if (status === "done" || status === "failed") {
+      const { notify } = await import("../platform/reports");
+      await notify(t.orgId, t.runAs, { kind: status === "done" ? "agent_done" : "agent_failed", title: `${agent?.name ?? "Agent"} ${status === "done" ? "finished" : "couldn't finish"}: ${t.title}`, body: String(extra.error ?? "").slice(0, 300), href: "/workforce", dedupeKey: `task:${id}:${status}` }).catch(() => undefined);
+    }
+    return status;
+  };
   if (!agent || agent.archivedAt) return finish("failed", { error: "The agent was removed." });
   const live = await contextForUser(t.runAs, t.orgId);
   if (!live) return finish("failed", { error: "The person this task acts for no longer has access." });

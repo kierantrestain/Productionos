@@ -6,6 +6,7 @@ import { morningBriefingAction } from "@/app/hub-actions";
 import { AlertTriangle, AtSign, Sparkles, CalendarClock, CheckCircle2, Clock, Inbox, ShieldCheck, UserRound } from "lucide-react";
 import type { WorkItem } from "@/server/hub/hub";
 import { HEAD_BG } from "@/components/platform/base-header";
+import { NotificationsCard, type NotificationItem } from "./notifications-card";
 
 type Mention = { id: string; baseId: string; baseName: string; color: string; tableId: string; tableName: string; recordId: string; record: string; author: string; body: string; createdAt: string };
 type Data = { items: WorkItem[]; mentions: Mention[]; counts: Record<"overdue" | "today" | "soon" | "assigned" | "approvals" | "mentions", number>; approvals: { id: string; baseId: string; baseName: string; summary: string; kind: string; source: string; createdAt: string }[]; recentBases: { id: string; name: string; color: string }[]; scannedTables: number };
@@ -19,7 +20,7 @@ const TABS = [
 ] as const;
 
 /** The daily command centre: what needs me, across every base, in priority order. */
-export function MyWorkView({ name, data }: { name: string; data: Data }) {
+export function MyWorkView({ name, data, notifications }: { name: string; data: Data; notifications?: { unread: number; items: NotificationItem[] } }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>(data.counts.overdue + data.counts.today ? "focus" : data.counts.soon ? "soon" : "all");
   const list = useMemo(() => data.items.filter(TABS.find((t) => t.key === tab)!.match), [data.items, tab]);
   const groups = useMemo(() => { const m = new Map<string, WorkItem[]>(); for (const i of list) { const k = `${i.baseName} › ${i.tableName}`; m.set(k, [...(m.get(k) ?? []), i]); } return [...m.entries()]; }, [list]);
@@ -64,6 +65,7 @@ export function MyWorkView({ name, data }: { name: string; data: Data }) {
           ))}
         </section>
         <aside className="mw-side">
+          {notifications && <NotificationsCard unread={notifications.unread} items={notifications.items} />}
           <section aria-label="Mentions" className="mw-card">
             <h2><AtSign size={15} />Mentions</h2>
             {!data.mentions.length && <p className="mw-muted">When someone @mentions you in a record comment, it shows up here.</p>}

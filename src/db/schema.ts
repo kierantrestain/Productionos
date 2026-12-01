@@ -862,3 +862,35 @@ export const syncState = pgTable("sync_state", {
   sourceRef: text("source_ref").notNull(),
   values: jsonb("values").$type<Record<string, unknown>>().notNull(),
 }, (t) => [primaryKey({ columns: [t.syncId, t.sourceRef] })]);
+
+/** Scheduled delivery of a dashboard (interface) to members. Each recipient's copy is computed with THEIR own permissions. */
+export const reportSchedules = pgTable("report_schedules", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  baseId: uuid("base_id").notNull().references(() => bases.id, { onDelete: "cascade" }),
+  interfaceId: uuid("interface_id").notNull().references(() => baseInterfaces.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  schedule: jsonb("schedule").$type<{ every: "day" | "week" | "month"; hour?: number; weekday?: number; tz?: string }>().notNull(),
+  recipients: jsonb("recipients").$type<string[]>().notNull().default([]),
+  createdBy: uuid("created_by").notNull(),
+  isEnabled: boolean("is_enabled").notNull().default(true),
+  lastPeriod: text("last_period"),
+  lastRunAt: ts("last_run_at"),
+  lastStatus: text("last_status"),
+  lastError: text("last_error"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** In-app notifications (report delivered, agent task finished or failed, …). */
+export const notifications = pgTable("notifications", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  href: text("href"),
+  dedupeKey: text("dedupe_key"),
+  readAt: ts("read_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});

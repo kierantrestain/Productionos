@@ -51,7 +51,7 @@ describe("persistent tasks", () => {
     const done = await task(t.id);
     expect(done.status).toBe("done"); expect(done.result).toBe("Acme looks fine."); expect(done.stepsUsed).toBe(2);
     const out = toolResults(seen.at(-1)!).join("\n");
-    expect(out).toContain("Acme"); expect(out).not.toContain("42"); // hidden from commenters even though the assigner is an owner
+    expect(out).toContain("Acme"); expect(out).not.toMatch(/\b42\b/); expect(out).not.toContain("Margin"); // hidden from commenters even though the assigner is an owner
     expect(seen.at(-1)!.system).toContain("Keep the pipeline clean");
     await W.saveAgentProfile(owner, agentId, { maxRole: "editor" });
     await expect(W.saveAgentProfile(editor, agentId, { maxRole: "creator" })).rejects.toThrow(/creator access|more access/);

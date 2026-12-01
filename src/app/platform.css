@@ -155,6 +155,11 @@
 .if-card { background: var(--color-background-card); border: 1px solid var(--color-border); border-radius: var(--radius-container); padding: 14px 16px; min-height: 140px; display: flex; flex-direction: column; min-width: 0; }
 .if-card h3 { font-size: 13px; font-weight: 600; color: var(--color-text-secondary); margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
 .if-num { font-size: 40px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+.if-drill { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; }
+.if-drill:hover, .if-drill:focus-visible { color: var(--color-accent); }
+.if-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; }
+.n-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.n-list li.unread strong::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--color-accent); margin-right: 6px; vertical-align: middle; }
 .if-tip { position: fixed; pointer-events: none; z-index: 200; background: var(--color-background-popover); border: 1px solid var(--color-border); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.15); }
 .if-bar:hover, .if-arc:hover { opacity: .85; }
 @media (max-width: 900px) { .if-grid { grid-template-columns: minmax(0, 1fr); } .if-card { grid-column: auto !important; } }

@@ -17,9 +17,11 @@ export async function runAllJobs(opts: { budgetMs?: number } = {}) {
   const W = await import("./agents/workforce");
   const agentSchedules = await safe(W.enqueueScheduledAgentTasks());
   const agents = await safe(W.runAgentTasks({ limit: 3 }));
+  const { runDueReports } = await import("./platform/reports");
+  const reports = await safe(runDueReports());
   const { recoverStaleRuns } = await import("./apps/architect");
   const architect = await safe(recoverStaleRuns());
   const after = await drainOutbox({ budgetMs: 8_000 });
-  const failed = [syncs, scheduled, waits, architect, agentSchedules, agents].some((x) => x && typeof x === "object" && "error" in x);
-  return { ok: !failed, stats, syncs, scheduled, waits, architect, agentSchedules, agents, after };
+  const failed = [syncs, scheduled, waits, architect, agentSchedules, agents, reports].some((x) => x && typeof x === "object" && "error" in x);
+  return { ok: !failed, stats, syncs, scheduled, waits, architect, agentSchedules, agents, reports, after };
 }
