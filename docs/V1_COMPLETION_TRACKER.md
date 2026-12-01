@@ -163,3 +163,13 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Production browser verification (authenticated) | Blocked (credentials) | hosted signup is invitation-only and no production login was available; the same journeys pass in CI E2E |
 | Tag and GitHub release v1.0.0 | Blocked (session permission) | tag push and Releases API refused for this session; command in docs/RELEASE_V1.0.0.md |
 
+
+## V1.1 — Product excellence (in progress, 2026-12-01)
+| Area | Status | Evidence |
+|---|---|---|
+| Forms Studio: one engine (share links, form views, apps, portals); public / signed-in / organisation / invitation / password access; published linked-record and people choices as signed refs (no enumeration, no forged ids), dynamic filters; nested creation and line items in one transaction with rollback; signed pre-fill/invite/update links; duplicates, idempotent re-submit, limits, one-per-respondent, closing; versions; submission history with failures; notifications; session-bound uploads with type sniffing, quotas, expiry, purge; designer (library, drag-and-drop canvas, inspector, live preview, settings, share with embed + QR, responses) | Done (browser-inspected; E2E journey pending) | forms-engine.test.ts (10), forms-automations.test.ts, screenshots |
+| Reusable form templates | Partial | duplicate a form view; no template gallery yet |
+| Relational: cardinality both sides with row locks; tightening refused over bad data; self-reference; junction tables; conditional lookups/rollups/counts across levels; picker with choice view, display fields, dynamic filter, inline create; related-record panels with contextual creation; relationship diagram (create tables/relationships/junctions); duplicates + safe merge; bulk link; shared datasets + one-way cross-base links; dependency warnings; restorable fields; Airtable formula additions | Done | relational-studio.test.ts (13), formula-compat.test.ts |
+
+CONTINUATION: next — AI Connections screen (PERSONA/SWDR review done), architect blueprint, automation triggers
+(form submitted / relationship changed / approval step), UX audit, three acceptance systems, E2E, release 1.1.0.
