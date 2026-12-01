@@ -20,7 +20,7 @@ export function SettingsFrame({ role, orgName, children }: { role: string; orgNa
     [orgName, [
       { href: "/workspace/members", label: "Members & roles", icon: Users, show: manager },
       { href: "/workspace/security", label: "Security & single sign-on", icon: ShieldCheck, show: owner },
-      { href: "/workspace/ai", label: "AI & external clients", icon: Sparkles, show: true },
+      { href: "/workspace/ai", label: "AI Connections", icon: Sparkles, show: true },
       { href: "/workspace/api", label: "API & access tokens", icon: Code2, show: manager },
       { href: "/workspace/audit", label: "Audit log", icon: ScrollText, show: owner },
       { href: "/workspace/settings?tab=integrations", tab: "integrations", label: "Integrations & status", icon: SlidersHorizontal, show: owner },

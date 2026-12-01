@@ -57,8 +57,12 @@ export async function providerStatuses(ctx: Pick<Ctx, "orgId" | "userId">, setti
   const s = settings ?? await orgAiSettings(ctx.orgId);
   const { chatgptConfigured, chatgptStatusReason, chatgptConnection } = await import("../integrations/chatgpt");
   const conn = chatgptConfigured() ? await chatgptConnection(ctx) : null;
+  const { orgKeySummary } = await import("./org-keys");
+  const orgKeys = await orgKeySummary(ctx.orgId);
   const metered = (id: ProviderId, label: string, envKey: string, policy: string, caps: Partial<ProviderCapabilities> = {}): ProviderStatus => {
-    const reason = privateOnly() ? "This installation uses private AI only." : !meteredEnabledByOperator() ? "Metered AI APIs are disabled on this installation (ENABLE_METERED_AI)." : !process.env[envKey] ? `${envKey} isn't set.` : !s.allowMetered ? "An owner hasn't enabled pay-per-use AI for this organisation." : undefined;
+    // A key is usable if the organisation added its own, or the operator enabled metered AI and set one.
+    const hasKey = !!orgKeys[id as keyof typeof orgKeys] || (meteredEnabledByOperator() && !!process.env[envKey]);
+    const reason = privateOnly() ? "This installation uses private AI only." : !hasKey ? (process.env[envKey] && !meteredEnabledByOperator() ? "The installation's key is switched off by the administrator (ENABLE_METERED_AI). An owner can add the organisation's own key instead." : "No API key has been added.") : !s.allowMetered ? "An owner hasn't allowed pay-per-use AI for this organisation." : undefined;
     return { id, label, kind: "metered_api", available: !reason, reason, capabilities: { ...ALL, webSearch: false, ...caps }, policy };
   };
   return [

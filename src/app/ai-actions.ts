@@ -17,3 +17,9 @@ export async function createMcpTokenAction(name: string, scopes: string[], opts:
 export async function revokeOAuthClientAction(tokenId: string) {
   return toResult(async () => { const { revokeOAuthFamily } = await import("@/server/mcp/oauth"); await revokeOAuthFamily(await requireContext(), tokenId); revalidatePath("/workspace/ai"); });
 }
+export async function setOrgKeyAction(provider: string, key: string) {
+  return toResult(async () => { const { setOrgApiKey } = await import("@/server/ai/org-keys"); const r = await setOrgApiKey(await requireContext(), provider as never, key); revalidatePath("/workspace/ai"); return r; });
+}
+export async function removeOrgKeyAction(provider: string) {
+  return toResult(async () => { const { removeOrgApiKey } = await import("@/server/ai/org-keys"); await removeOrgApiKey(await requireContext(), provider as never); revalidatePath("/workspace/ai"); });
+}

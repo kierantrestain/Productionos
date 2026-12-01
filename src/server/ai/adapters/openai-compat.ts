@@ -37,7 +37,9 @@ export function openAiCompatAdapter(id: ProviderId, cfg: () => { baseUrl: string
   return {
     id,
     async complete(req, call): Promise<AiResponse> {
-      const c = cfg();
+      const c = { ...cfg() };
+      // An organisation's own key (owner-added, pay-per-use) takes precedence over the operator's.
+      if (id !== "private") { const { orgApiKey } = await import("../org-keys"); const k = await orgApiKey(call.orgId, id); if (k) c.apiKey = k; }
       if (!c.baseUrl) throw new AiProviderError("This AI provider isn't configured.", false);
       if (req.webSearch) throw new AiProviderError("Web research isn't available with this AI provider.", false);
       const model = req.size === "small" && c.smallModel ? c.smallModel : c.model;

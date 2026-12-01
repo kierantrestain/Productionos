@@ -237,6 +237,8 @@ async function claimTasks(limit: number, orgId?: string) {
 export async function runAgentTasks(opts: { limit?: number; orgId?: string } = {}) {
   // Recover tasks whose worker died (lease expired).
   await db.update(agentTasks).set({ status: "queued", leaseUntil: null }).where(and(eq(agentTasks.status, "running"), lt(agentTasks.leaseUntil, new Date())));
+  // Expired external-client claims go back to the queue (resumable with any authorised provider).
+  await db.update(agentTasks).set({ status: "paused", leaseUntil: null, error: "An external AI client took this task but didn't finish; it's waiting again." }).where(and(eq(agentTasks.status, "external"), lt(agentTasks.leaseUntil, new Date())));
   // Dependency failure/cancellation cascades so blocked tasks don't wait forever.
   await db.execute(sql`update agent_tasks c set status = 'cancelled', error = 'A task it depends on did not complete.', finished_at = now()
     where c.status = 'queued' and exists (select 1 from jsonb_array_elements_text(c.depends_on) d join agent_tasks dt on dt.id = d::uuid where dt.status in ('failed','cancelled'))`);
@@ -353,4 +355,56 @@ export async function workspaceAssistant(ctx: Ctx, threadId: string | null, text
   }
   const last = [...msgs].reverse().find((m) => m.role === "assistant");
   return { threadId: tid, reply: (last?.content ?? []).filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n").trim() };
+}
+
+// ───────── External-client execution (Claude, ChatGPT, Gemini… working through MCP) ─────────
+/**
+ * When Bang On OS can't run a task itself (no direct AI connection), a person can pick it up from their own
+ * AI client over MCP. Claiming leases the task to that person for 30 minutes (state "external"); the client
+ * reads data with the usual MCP tools (permission-checked, changes filed as approvals) and submits a result,
+ * which lands as a finished task awaiting human review. Unfinished claims expire back to the queue, so work
+ * can resume with another authorised provider without duplication.
+ */
+const EXTERNAL_LEASE_MS = 30 * 60_000;
+export async function claimExternalTask(ctx: Ctx, taskId: string) {
+  const [t] = await db.select().from(agentTasks).where(and(eq(agentTasks.id, taskId), eq(agentTasks.orgId, ctx.orgId))).limit(1);
+  if (!t) throw notFound("Task not found.");
+  const { agent, access } = await agentFor(ctx, t.agentId);
+  if (!atLeastRole(access.role, "editor")) throw forbidden("You need editor access to this agent's base to work on its tasks.");
+  if (t.runAs !== ctx.userId && !atLeastRole(access.role, "creator")) throw forbidden("Only the person the task acts for (or a creator) can take it.");
+  const now = new Date();
+  const [claimed] = await db.update(agentTasks).set({ status: "external", leaseUntil: new Date(Date.now() + EXTERNAL_LEASE_MS), error: null, startedAt: t.startedAt ?? now })
+    .where(and(eq(agentTasks.id, taskId), sql`(${agentTasks.status} in ('queued','paused') or (${agentTasks.status} = 'external' and ${agentTasks.leaseUntil} < now()))`)).returning();
+  if (!claimed) throw invalid(t.status === "external" ? "Someone is already working on this task in another AI client." : `This task is ${t.status}, so it can't be taken.`);
+  await audit(db, ctx, "claim_external_task", "agent_tasks", taskId, { meta: { client: ctx.name } });
+  const knowledge = await db.select({ kind: agentKnowledge.kind, content: agentKnowledge.content }).from(agentKnowledge).where(and(eq(agentKnowledge.orgId, ctx.orgId), eq(agentKnowledge.status, "active"), sql`(${agentKnowledge.agentId} = ${agent.id} or ${agentKnowledge.agentId} is null)`)).limit(30);
+  return {
+    task: { id: t.id, title: t.title, instructions: t.instructions, baseId: t.baseId },
+    agent: { name: agent.name, instructions: agent.instructions },
+    knowledge, leaseMinutes: EXTERNAL_LEASE_MS / 60_000,
+    howTo: "Use the Bang On OS tools (search, query_records, get_record…) to gather what you need. Changes you propose become approvals for a person to review. When done, call submit_agent_task_result with a clear report.",
+  };
+}
+
+export async function submitExternalResult(ctx: Ctx, taskId: string, result: string) {
+  const [t] = await db.select().from(agentTasks).where(and(eq(agentTasks.id, taskId), eq(agentTasks.orgId, ctx.orgId))).limit(1);
+  if (!t) throw notFound("Task not found.");
+  await agentFor(ctx, t.agentId);
+  const text = String(result ?? "").trim();
+  if (!text) throw invalid("Write a result before submitting.");
+  const [done] = await db.update(agentTasks).set({ status: "done", leaseUntil: null, finishedAt: new Date(), result: text.slice(0, 20_000), outcome: null, error: null,
+    evidence: { ...t.evidence, external: { by: ctx.userId, client: ctx.name, at: new Date().toISOString() } } as never })
+    .where(and(eq(agentTasks.id, taskId), eq(agentTasks.status, "external"), sql`${agentTasks.leaseUntil} >= now()`)).returning();
+  if (!done) throw invalid("Claim the task first (or claim it again — your claim expired).");
+  await audit(db, ctx, "submit_external_result", "agent_tasks", taskId, { meta: { client: ctx.name, chars: text.length } });
+  const { notify } = await import("../platform/reports");
+  await notify(t.orgId, t.runAs, { kind: "agent_done", title: `Result submitted from ${ctx.name.replace(/^MCP: /, "")}: ${t.title}`, body: "Review it on the AI workforce board.", href: "/workforce", dedupeKey: `task:${taskId}:external` }).catch(() => undefined);
+  return { id: taskId, status: "done", needsReview: true };
+}
+
+export async function releaseExternalTask(ctx: Ctx, taskId: string) {
+  const [t] = await db.select().from(agentTasks).where(and(eq(agentTasks.id, taskId), eq(agentTasks.orgId, ctx.orgId))).limit(1);
+  if (!t) throw notFound("Task not found.");
+  await agentFor(ctx, t.agentId);
+  await db.update(agentTasks).set({ status: "queued", leaseUntil: null }).where(and(eq(agentTasks.id, taskId), eq(agentTasks.status, "external")));
 }

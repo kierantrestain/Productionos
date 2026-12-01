@@ -25,8 +25,9 @@ function toBlocks(content: string | AiBlock[]) {
 export const anthropicAdapter: AiAdapter = {
   id: "anthropic_api",
   async complete(req: AiRequest, call): Promise<AiResponse> {
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) throw new AiProviderError("ANTHROPIC_API_KEY isn't set.", false);
+    const { orgApiKey } = await import("../org-keys");
+    const key = (await orgApiKey(call.orgId, "anthropic_api")) ?? process.env.ANTHROPIC_API_KEY;
+    if (!key) throw new AiProviderError("No Claude API key is set.", false);
     const model = req.size === "small" ? (process.env.ANTHROPIC_SMALL_MODEL || "claude-haiku-5-5") : (process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5");
     const body: Record<string, unknown> = {
       model, max_tokens: Math.min(req.maxTokens ?? 4000, 32000), messages: req.messages.map((m) => ({ role: m.role, content: toBlocks(m.content) })),
