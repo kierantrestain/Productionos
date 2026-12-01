@@ -203,3 +203,13 @@ Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no p
 | Upload / quota / ownership / abuse tests | Done | uploads-abuse.test.ts (9) |
 | Gates | Done | lint/typecheck 0 errors; Vitest 273/273; E2E 26/26 fresh DB; audit 0; build ok |
 | Authenticated production verification | Blocked (no authorised credentials) | the hosted environment has no test/demo login; no production account was created |
+
+### Release 1.1.1 (2026-12-01)
+| Item | Status | Evidence |
+|---|---|---|
+| Restore point | Recorded | 2026-12-01T21:03:06Z: production 1.1.0 at 129ac43, 27 migrations. 1.1.1 adds no migrations. Roll back with Neon point-in-time restore plus Vercel instant rollback |
+| CI | Green | `verify` succeeded on 272d52d |
+| Deploy | Done | `main` e478e0c → 272d52d; production branch 129ac43 → 272d52d (fast-forward) |
+| `/api/health` | Done | version 1.1.1, commit 272d52d…, 27 migrations, db up |
+| Production checks (unauthenticated) | Done | login redirects and refusals, password reset, 0 page JS errors; Vercel runtime errors (1 h): none |
+| Production checks (authenticated) | Blocked | no authorised production credentials exist |
