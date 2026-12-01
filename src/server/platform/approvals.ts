@@ -11,15 +11,15 @@ import type { Ctx } from "../auth/context";
 import { audit } from "../audit";
 import { forbidden, invalid, notFound } from "../errors";
 import { atLeast, baseAccess } from "./access";
-import { addComment, createRecords, updateRecord } from "./records";
+import { addComment, createRecords, deleteRecords, updateRecord } from "./records";
 
-export type ApprovalKind = "create_record" | "update_record" | "add_comment" | "webhook" | "app_action" | "create_field" | "create_table";
+export type ApprovalKind = "create_record" | "update_record" | "add_comment" | "webhook" | "app_action" | "create_field" | "create_table" | "delete_records";
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 let fetcher: Fetcher = safeFetcher;
 /** Test seam (mock-only). */
 export function __setApprovalFetcher(f: Fetcher | null) { fetcher = f ?? safeFetcher; }
 
-export async function fileApproval(input: { orgId: string; baseId: string; source: "agent" | "automation"; sourceId?: string; threadId?: string; requestedBy?: string | null; kind: ApprovalKind; payload: Record<string, unknown>; summary: string }) {
+export async function fileApproval(input: { orgId: string; baseId: string; source: "agent" | "automation" | "mcp"; sourceId?: string; threadId?: string; requestedBy?: string | null; kind: ApprovalKind; payload: Record<string, unknown>; summary: string }) {
   const [row] = await db.insert(baseApprovals).values({ ...input, summary: input.summary.slice(0, 500), requestedBy: input.requestedBy ?? null }).returning();
   return row;
 }
@@ -35,6 +35,8 @@ export async function decideApproval(ctx: Ctx, id: string, approve: boolean) {
   const [a] = await db.select().from(baseApprovals).where(and(eq(baseApprovals.id, id), eq(baseApprovals.orgId, ctx.orgId))).limit(1);
   if (!a) throw notFound("Approval not found.");
   if (a.status !== "pending") throw invalid(`This request was already ${a.status}.`);
+  // Approvals are a human decision: API/MCP tokens, automations and agents can never approve anything.
+  if (ctx.via && ctx.via !== "session") throw forbidden("Approvals must be decided by a signed-in person.");
   const { role } = await baseAccess(ctx, a.baseId);
   // App actions run with the requester's own connected account, so only they can approve them.
   const mayDecide = a.kind === "app_action" ? a.requestedBy === ctx.userId : a.kind === "webhook" || a.kind === "create_field" || a.kind === "create_table" ? atLeast(role, "creator") : atLeast(role, "creator") || (a.requestedBy === ctx.userId && atLeast(role, "editor"));
@@ -49,6 +51,7 @@ export async function decideApproval(ctx: Ctx, id: string, approve: boolean) {
     let result: Record<string, unknown> = {};
     if (a.kind === "create_record") { const [rid] = await createRecords(ctx, String(p.tableId), [p.values as Record<string, unknown>]); result = { recordId: rid }; }
     else if (a.kind === "update_record") { await updateRecord(ctx, String(p.recordId), p.values as Record<string, unknown>); result = { recordId: p.recordId }; }
+    else if (a.kind === "delete_records") { const ids = (p.recordIds as string[]).slice(0, 200); await deleteRecords(ctx, ids); result = { deleted: ids.length }; }
     else if (a.kind === "add_comment") { const c = await addComment(ctx, String(p.recordId), String(p.body)); result = { commentId: c.id }; }
     else if (a.kind === "create_field") {
       const { createField } = await import("./schema");

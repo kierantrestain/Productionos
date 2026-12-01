@@ -1,38 +1,27 @@
 /**
- * AI features (Claude). All calls are server-side; the key comes only from the ANTHROPIC_API_KEY
- * environment variable. When it is absent every feature reports "not configured" — nothing is faked.
+ * AI features. Provider-neutral: every call goes through the AI router (src/server/ai/router.ts), which
+ * prefers the person's own subscription, then a customer-hosted private model, and only uses metered
+ * API keys when the operator and an owner have explicitly enabled them. When nothing is connected every
+ * feature reports that honestly — nothing is faked.
  *  1. generateBaseSpec  — natural-language description → validated BaseSpec (tables, fields, links, sample rows)
- *  2. generateAiText    — fill an aiText field for records from its prompt template
+ *  2. generateAiText / generateAiCell — fill AI fields (text, attachment analysis, web research)
  *  3. naturalLanguageFilter — "overdue tasks owned by Sam" → view filter conditions
  */
-import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { FIELD_TYPES, displayValue, operatorsFor, type FieldDefLite } from "@/lib/platform/fields";
+import type { Ctx } from "../auth/context";
 import { invalid } from "../errors";
-import { aiProvider, localAiClient } from "./local-ai";
+import { __setTestAdapter, aiAvailable, aiStructured, aiText } from "../ai/router";
+import { legacyClientAdapter } from "../ai/legacy-client";
+import type { AiBlock } from "../ai/types";
 import type { BaseSpec, SpecTable } from "./spec";
 import { validateSpec } from "./spec";
 
-const MODEL = "claude-opus-5-5";
-export const aiConfigured = () => aiProvider() !== "off";
-
-let _client: Anthropic | null = null;
-let _override: Anthropic | null = null;
-/** Test seam: inject a fake client (MOCK-ONLY tests). */
-export function __setAiClient(c: unknown) { _override = c as Anthropic | null; }
-export function aiClient() { return client(); }
-function client() {
-  if (_override) return _override;
-  if (!aiConfigured()) throw invalid("AI is not configured. An administrator must set ANTHROPIC_API_KEY, or point LOCAL_AI_BASE_URL at a private model.");
-  if (aiProvider() === "local") return localAiClient() as unknown as Anthropic;
-  return (_client ??= new Anthropic());
-}
-
-function guard(r: { stop_reason: string | null }) {
-  if (r.stop_reason === "refusal") throw invalid("The AI declined this request. Try rephrasing it.");
-  if (r.stop_reason === "max_tokens") throw invalid("The AI response was too long. Try a smaller request.");
-}
+type Who = Pick<Ctx, "orgId" | "userId">;
+/** Whether any AI provider is usable for this person in this organisation. */
+export const aiConfigured = (ctx: Who) => aiAvailable(ctx);
+/** Test seam (MOCK-ONLY tests): route AI calls to a fake client with the legacy messages.create/parse shape. */
+export function __setAiClient(c: unknown) { __setTestAdapter(c ? legacyClientAdapter(c) : null); }
 
 // ───────────── 1. Base builder ─────────────
 const BUILDER_TYPES = FIELD_TYPES.filter((t) => !["lookup", "button", "barcode", "aiText", "attachment", "user", "createdBy", "lastModifiedBy"].includes(t));
@@ -69,20 +58,11 @@ Rules:
 - Sample rows are clearly fictional examples; never use real people's personal data.
 - Add a kanban view for any table with a status-like singleSelect, and a calendar view for tables with a key date.`;
 
-export async function generateBaseSpec(description: string): Promise<BaseSpec> {
+export async function generateBaseSpec(description: string, ctx: Who): Promise<BaseSpec> {
   const text = description.trim();
   if (text.length < 8) throw invalid("Describe what you want to build in a sentence or two.");
   if (text.length > 4000) throw invalid("Keep the description under 4,000 characters.");
-  const res = await client().messages.parse({
-    model: MODEL,
-    max_tokens: 16000,
-    output_config: { effort: "low", format: zodOutputFormat(SpecSchema) },
-    system: BUILDER_SYSTEM,
-    messages: [{ role: "user", content: `Design a base for: ${text}` }],
-  });
-  guard(res);
-  const out = res.parsed_output;
-  if (!out) throw invalid("The AI returned an unreadable design. Please try again.");
+  const out = await aiStructured(ctx, { purpose: "builder", maxTokens: 16000, system: BUILDER_SYSTEM, messages: [{ role: "user", content: `Design a base for: ${text}` }] }, SpecSchema, "base_design");
   const spec: BaseSpec = {
     name: out.name.slice(0, 80), icon: out.icon, color: out.color, description: out.description.slice(0, 500),
     tables: out.tables.map((t): SpecTable => {
@@ -123,16 +103,9 @@ export function renderPrompt(template: string, fields: FieldDefLite[], values: R
   });
 }
 
-export async function generateAiText(prompt: string): Promise<string> {
-  const res = await client().messages.create({
-    model: MODEL,
-    max_tokens: 2000,
-    output_config: { effort: "low" },
-    system: "You fill a single cell in a database. Reply with only the cell's content — no preamble, no markdown headings, no quotation marks. Keep it concise unless asked otherwise.",
-    messages: [{ role: "user", content: prompt }],
-  });
-  guard(res);
-  return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim().slice(0, 10000);
+export async function generateAiText(prompt: string, ctx: Who, purpose: "field" | "automation" = "field"): Promise<string> {
+  const text = await aiText(ctx, { purpose, size: "small", maxTokens: 2000, system: "You fill a single cell in a database. Reply with only the cell's content — no preamble, no markdown headings, no quotation marks. Keep it concise unless asked otherwise.", messages: [{ role: "user", content: prompt }] });
+  return text.slice(0, 10000);
 }
 
 /**
@@ -143,40 +116,30 @@ export async function generateAiText(prompt: string): Promise<string> {
  */
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export type AiFile = { type: string; bytes: Buffer; name: string };
-export async function generateAiCell(prompt: string, mode: "text" | "analyze" | "research" = "text", files: AiFile[] = []): Promise<string> {
-  if (mode === "text") return generateAiText(prompt);
+export async function generateAiCell(prompt: string, mode: "text" | "analyze" | "research", files: AiFile[], ctx: Who): Promise<string> {
+  if (mode === "text") return generateAiText(prompt, ctx);
   const system = "You fill a single cell in a database. Reply with only the cell's content — no preamble, no markdown headings. Be factual; if something can't be determined, say so briefly.";
   if (mode === "analyze") {
     const usable = files.filter((f) => (IMAGE_TYPES.includes(f.type) || f.type === "application/pdf") && f.bytes.length <= 5 * 1024 * 1024).slice(0, 4);
     if (!usable.length) return "No readable attachment (images or PDFs up to 5 MB).";
-    const content: Anthropic.ContentBlockParam[] = usable.map((f) => f.type === "application/pdf"
-      ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: f.bytes.toString("base64") }, title: f.name }
-      : { type: "image", source: { type: "base64", media_type: f.type as "image/png", data: f.bytes.toString("base64") } });
+    const content: AiBlock[] = usable.map((f) => f.type === "application/pdf"
+      ? { type: "document", mediaType: "application/pdf", data: f.bytes.toString("base64"), title: f.name }
+      : { type: "image", mediaType: f.type, data: f.bytes.toString("base64") });
     content.push({ type: "text", text: prompt });
-    const res = await client().messages.create({ model: MODEL, max_tokens: 2000, output_config: { effort: "low" }, system, messages: [{ role: "user", content }] });
-    guard(res);
-    return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim().slice(0, 10000);
+    return (await aiText(ctx, { purpose: "field", maxTokens: 2000, system, messages: [{ role: "user", content }] })).slice(0, 10000);
   }
-  // research: server-side web search; continue while the server pauses a long turn.
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
-  for (let i = 0; i < 4; i++) {
-    const res = await client().messages.create({ model: MODEL, max_tokens: 4000, system: `${system} Use web search when the answer depends on current or external facts, and keep the answer short.`, messages, tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 4 }] });
-    if (res.stop_reason === "pause_turn") { messages.push({ role: "assistant", content: res.content }); continue; }
-    guard(res);
-    return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim().slice(0, 10000);
-  }
-  throw invalid("The research took too long. Try a narrower prompt.");
+  // research: only providers with server-side web search are routed (the router checks capabilities).
+  return (await aiText(ctx, { purpose: "field", maxTokens: 4000, webSearch: true, system: `${system} Use web search when the answer depends on current or external facts, and keep the answer short.`, messages: [{ role: "user", content: prompt }] })).slice(0, 10000);
 }
 
 /** Morning briefing: turns the person's My-work facts into a short, prioritised plan. Facts only — no invention. */
-export async function generateBriefing(name: string, facts: string): Promise<string> {
-  const res = await client().messages.create({
-    model: MODEL, max_tokens: 1200, output_config: { effort: "low" },
+export async function generateBriefing(name: string, facts: string, ctx: Who): Promise<string> {
+  const text = await aiText(ctx, {
+    purpose: "briefing", size: "small", maxTokens: 1200,
     system: "You are a concise chief of staff. Using ONLY the facts provided, write a morning briefing: one-line headline, then 'Do first' (max 3 bullets, most urgent first, naming the record and base), then 'Also on your radar' (max 3 bullets). If there is nothing urgent, say so plainly. Never invent records, numbers or people. Plain text with '-' bullets; no markdown headings.",
     messages: [{ role: "user", content: `Briefing for ${name}, ${new Date().toDateString()}.\n\nFacts:\n${facts}` }],
   });
-  guard(res);
-  return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim().slice(0, 4000);
+  return text.slice(0, 4000);
 }
 
 // ───────────── 3. Natural-language filters ─────────────
@@ -185,19 +148,10 @@ const FilterSchema = z.object({
   conditions: z.array(z.object({ field: z.string(), op: z.string(), value: z.string().describe("Empty for isEmpty/isNotEmpty; ISO date for dates; choice name for selects; 'true'/'false' for checkbox") })),
 });
 
-export async function naturalLanguageFilter(query: string, fields: FieldDefLite[], today = new Date()) {
+export async function naturalLanguageFilter(query: string, fields: FieldDefLite[], ctx: Who, today = new Date()) {
   if (!query.trim()) throw invalid("Type what you want to see.");
   const catalog = fields.map((f) => `- ${f.name} (${f.type})${f.options.choices?.length ? ` choices: ${f.options.choices.map((c) => c.name).join(", ")}` : ""}; ops: ${operatorsFor(f.type).map((o) => o.op).join(", ")}`).join("\n");
-  const res = await client().messages.parse({
-    model: MODEL,
-    max_tokens: 4000,
-    output_config: { effort: "low", format: zodOutputFormat(FilterSchema) },
-    system: `Convert the user's request into filter conditions over these fields. Use only listed field names and ops. Today is ${today.toISOString().slice(0, 10)}.\n${catalog}`,
-    messages: [{ role: "user", content: query.slice(0, 1000) }],
-  });
-  guard(res);
-  const out = res.parsed_output;
-  if (!out) throw invalid("Couldn't turn that into a filter.");
+  const out = await aiStructured(ctx, { purpose: "filter", size: "small", maxTokens: 4000, system: `Convert the user's request into filter conditions over these fields. Use only listed field names and ops. Today is ${today.toISOString().slice(0, 10)}.\n${catalog}`, messages: [{ role: "user", content: query.slice(0, 1000) }] }, FilterSchema, "filter");
   const conditions = out.conditions.flatMap((c) => {
     const f = fields.find((x) => x.name.toLowerCase() === c.field.toLowerCase());
     if (!f || !operatorsFor(f.type).some((o) => o.op === c.op)) return [];

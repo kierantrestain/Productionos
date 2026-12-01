@@ -94,6 +94,7 @@ describe("Composio app connections (MOCK-ONLY)", () => {
 
 describe("Sign in with ChatGPT (MOCK-ONLY)", () => {
   it("PKCE S256 + state; tokens stored encrypted; agents run on the person's plan via the Responses API", async () => {
+    __setAgentClient(null); // real routing from here on (the Composio test above scripted a fake model)
     const seen: { url: string; body: string; auth?: string }[] = [];
     G.__setChatgptFetcher(async (url, init) => {
       seen.push({ url, body: String(init?.body ?? ""), auth: (init?.headers as Record<string, string> | undefined)?.Authorization });

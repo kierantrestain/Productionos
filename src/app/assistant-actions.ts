@@ -9,11 +9,10 @@ import { aiConfigured } from "@/server/platform/ai";
 import { chatgptConnection } from "@/server/integrations/chatgpt";
 import { listBases } from "@/server/platform/schema";
 
-/** Which AI the assistant uses for this person: the workspace key, else their own ChatGPT plan. */
+/** Whether the assistant can run for this person (the AI router picks the provider: plan, private model, or an enabled API). */
 async function provider(ctx: Awaited<ReturnType<typeof requireContext>>) {
-  if (aiConfigured()) return "claude" as const;
-  if (await chatgptConnection(ctx)) return "chatgpt" as const;
-  return null;
+  if (!(await aiConfigured(ctx))) return null;
+  return (await chatgptConnection(ctx)) ? "chatgpt" as const : "workspace" as const;
 }
 
 export async function assistantStateAction(baseId: string | null) {

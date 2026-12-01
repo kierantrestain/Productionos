@@ -49,5 +49,25 @@ Playwright blocked — demo seed left `/login` redirecting to `/setup` (fixed in
 
 Test count after Phase 3: 141 Vitest (baseline 155 − 48 production-only tests removed with the suite + 34 new).
 
-## Phases 4–9
+## Phase 4 — Subscription-first AI and MCP connectivity
+Provider policy checked 2026-12-01 (press coverage + forum posts; primary docs to be re-checked before launch):
+OpenAI "Sign in with ChatGPT" lets Plus/Pro users spend plan allowance in third-party apps, with hosted commercial
+use subject to OpenAI approval. Anthropic prohibits consumer Claude subscription OAuth in third-party apps.
+Google offers no sanctioned third-party use of consumer Gemini plans. Grok: no programme found (unverified).
+
+| Item | Status | Evidence |
+|---|---|---|
+| Provider-neutral AI contract (`src/server/ai/types.ts`) and router; all features ported (fields, analyse, research, filters, base builder, planner, assistant, agents, automations, briefings) | Done | ai-router.test.ts (9); typecheck; Anthropic SDK dependency removed |
+| Adapters: ChatGPT plan (Responses API), private OpenAI-compatible model, optional Claude/OpenAI/Gemini/xAI API keys | Done | mock-only adapter tests |
+| Metered APIs disabled by default (operator `ENABLE_METERED_AI` + owner opt-in) | Done | "metered API keys are disabled by default" |
+| Never silently switch to a paid API | Done | "never silently fails over…" |
+| Capability detection, connection test, routing, usage log, monthly budget, cancellation (AbortSignal), bounded retries | Done | ai-router.test.ts; Settings → AI & external clients |
+| Honest statuses for Claude/Gemini/Grok subscriptions (not usable by third-party apps → MCP) | Done | "honest provider statuses" |
+| Sign in with ChatGPT | Blocked (external) | Implemented (PKCE, refresh, revocation, encrypted tokens; mock-tested). Needs OpenAI-issued `OPENAI_SIWC_CLIENT_ID` and OpenAI approval for hosted commercial use |
+| MCP server (Streamable HTTP JSON-RPC) with 12 tools over the permission-checked service layer | Done | mcp.test.ts |
+| MCP auth: scoped, role-capped, expiring bearer tokens + OAuth 2.1 (DCR, PKCE S256, rotating refresh with reuse detection, revocation, RFC 8414/9728 metadata, consent screen) | Done | mcp.test.ts OAuth tests |
+| Deletions and schema changes from MCP are approvals; machine credentials can never approve | Done | mcp.test.ts; approvals.ts |
+| Real external-client connectivity (Claude.ai / ChatGPT connector against the deployed server) | Todo | requires deployment + a live client session |
+
+## Phases 5–9
 Tracked below as they start.

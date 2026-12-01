@@ -78,8 +78,8 @@ describe("Account settings", () => {
     await changePassword(owner, "original-password-123", "a-new-password-456");
     await expect(changePassword(owner, "original-password-123", "another-password-789")).rejects.toThrow(/current password/);
   });
-  it("integration status is computed, never assumed", () => {
-    const s = systemStatus();
+  it("integration status is computed, never assumed", async () => {
+    const s = await systemStatus(owner);
     expect(s.map((x) => x.key)).toEqual(["ai", "secrets", "mail", "storage", "slack", "composio", "chatgpt", "jobs"]);
     expect(s.every((x) => typeof x.ok === "boolean" && x.detail.length > 0)).toBe(true);
   });
@@ -114,20 +114,25 @@ describe("Mentions, quick add and table order", () => {
 });
 
 describe("AI field actions (MOCK-ONLY client)", () => {
-  it("analyse sends images/PDFs as content blocks; research enables web search and resumes paused turns", async () => {
+  it("analyse sends images as content blocks and skips unreadable files; research uses server-side web search where enabled", async () => {
     const calls: Record<string, unknown>[] = [];
-    let n = 0;
-    __setAiClient({ messages: { create: async (req: Record<string, unknown>) => { calls.push(req); n++;
-      if ((req.tools as unknown[] | undefined)?.length && n === 2) return { stop_reason: "pause_turn", content: [{ type: "text", text: "…" }] };
-      return { stop_reason: "end_turn", content: [{ type: "text", text: "A red logo on white." }] }; } } });
+    __setAiClient({ messages: { create: async (req: Record<string, unknown>) => { calls.push(req); return { stop_reason: "end_turn", content: [{ type: "text", text: "A red logo on white." }] }; } } });
     const png = Buffer.from("89504e47", "hex");
-    expect(await generateAiCell("Describe it", "analyze", [{ type: "image/png", bytes: png, name: "a.png" }, { type: "text/plain", bytes: png, name: "skip.txt" }])).toBe("A red logo on white.");
+    expect(await generateAiCell("Describe it", "analyze", [{ type: "image/png", bytes: png, name: "a.png" }, { type: "text/plain", bytes: png, name: "skip.txt" }], owner)).toBe("A red logo on white.");
     const content = (calls[0].messages as { content: { type: string }[] }[])[0].content;
     expect(content.map((b) => b.type)).toEqual(["image", "text"]);
-    expect(await generateAiCell("Research Acme", "research")).toBe("A red logo on white.");
-    expect((calls[1].tools as { type: string }[])[0].type).toBe("web_search_20260209");
-    expect(calls.length).toBe(3); // paused once, then resumed
-    expect(await generateAiCell("Describe it", "analyze", [])).toMatch(/No readable attachment/);
+    expect(await generateAiCell("Describe it", "analyze", [], owner)).toMatch(/No readable attachment/);
     __setAiClient(null);
+    // Research goes only to a provider with server-side web search (here: the optional Claude API, owner-enabled).
+    const { __setAnthropicFetcher } = await import("@/server/ai/adapters/anthropic");
+    const { saveOrgAiSettings } = await import("@/server/ai/router");
+    const sent: Record<string, unknown>[] = [];
+    __setAnthropicFetcher(async (_u, init) => { sent.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ content: [{ type: "text", text: "Acme makes anvils." }], stop_reason: "end_turn", usage: {} }), { status: 200 }); });
+    const env = { ...process.env }; process.env.ENABLE_METERED_AI = "true"; process.env.ANTHROPIC_API_KEY = "sk-test-not-real"; delete process.env.LOCAL_AI_BASE_URL;
+    await saveOrgAiSettings(owner, { allowMetered: true });
+    expect(await generateAiCell("Research Acme", "research", [], owner)).toBe("Acme makes anvils.");
+    expect((sent[0].tools as { type: string }[]).some((x) => x.type === "web_search_20260209")).toBe(true);
+    await saveOrgAiSettings(owner, { allowMetered: false });
+    __setAnthropicFetcher(null); process.env = env;
   });
 });

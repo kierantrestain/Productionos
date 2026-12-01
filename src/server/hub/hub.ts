@@ -119,12 +119,22 @@ export async function searchEverything(ctx: Ctx, q: string, currentBaseId?: stri
   return out.sort((a, b) => score(a) - score(b)).slice(0, 30);
 }
 
-export function systemStatus() {
+/** AI row for the status page: which providers are usable here, honestly. */
+async function aiStatusRow(ctx?: Ctx) {
+  const off = (process.env.AI_PROVIDER ?? "").toLowerCase() === "off";
+  if (off) return { key: "ai", name: "AI", ok: false, detail: "Turned off by the administrator (AI_PROVIDER=off)." };
+  if (!ctx) return { key: "ai", name: "AI", ok: false, detail: "Sign in to see AI providers." };
+  const { providerStatuses } = await import("../ai/router");
+  const usable = (await providerStatuses(ctx)).filter((p) => p.available);
+  return { key: "ai", name: "AI", ok: usable.length > 0, detail: usable.length ? `Available: ${usable.map((p) => p.label).join(", ")}.` : "No provider connected yet. Connect your ChatGPT plan, point LOCAL_AI_BASE_URL at a private model, or (optionally) enable a pay-per-use API key. See Settings → AI." };
+}
+
+export async function systemStatus(ctx?: Ctx) {
   const mail = mailStatus();
   const enc = (() => { const k = process.env.SECRET_ENCRYPTION_KEY; try { return !!k && Buffer.from(k, "base64").length === 32; } catch { return false; } })();
   const st = storageStatus();
   return [
-    { key: "ai", name: "AI", ok: aiConfigured(), detail: (() => { const p = (process.env.AI_PROVIDER ?? "").toLowerCase(); if (!aiConfigured()) return p === "off" ? "Turned off by the administrator (AI_PROVIDER=off)." : "Not configured: set ANTHROPIC_API_KEY (Claude), or AI_PROVIDER=local with LOCAL_AI_BASE_URL and LOCAL_AI_MODEL for a private model on your own server."; return process.env.ANTHROPIC_API_KEY && p !== "local" ? "Claude (Anthropic). Prompts and the data they include are sent to Anthropic's API." : `Private model ${process.env.LOCAL_AI_MODEL ?? ""} at ${process.env.LOCAL_AI_BASE_URL}. Nothing is sent to a public AI service; web research is unavailable.`; })() },
+    await aiStatusRow(ctx),
     { key: "secrets", name: "Secret encryption", ok: enc, detail: enc ? "Configured. Sync credentials and SSO secrets can be stored encrypted." : "Not configured: set SECRET_ENCRYPTION_KEY (32 random bytes, base64). Airtable sync and SSO secrets are refused until then." },
     { key: "mail", name: "Email delivery", ok: mail.enabled, detail: mail.enabled ? `Provider: ${mail.provider}.` : `Not sending: ${mail.reason}. Messages are drafted and blocked, never sent.` },
     { key: "storage", name: "File storage", ok: st.durable, detail: st.note },
@@ -159,7 +169,7 @@ export async function quickAdd(ctx: Ctx, tableId: string, text: string) {
 
 /** AI morning briefing from the same facts My work shows. Refuses (never fakes) when AI isn't configured. */
 export async function morningBriefing(ctx: Ctx) {
-  if (!aiConfigured()) throw invalid("AI isn't configured yet: an administrator must set ANTHROPIC_API_KEY. Until then, My work shows everything the briefing would use.");
+  if (!(await aiConfigured(ctx))) throw invalid("AI isn't configured yet: connect your ChatGPT plan or ask an owner to set up AI in Settings → AI. Until then, My work shows everything the briefing would use.");
   const w = await myWork(ctx, { maxTables: 40 });
   const line = (i: WorkItem) => `- [${i.reason}] ${i.title} (${i.tableName}, ${i.baseName})${i.due ? ` due ${i.due}` : ""}${i.status ? ` status ${i.status}` : ""}`;
   const facts = [
@@ -169,5 +179,5 @@ export async function morningBriefing(ctx: Ctx) {
     "Recent mentions:", ...w.mentions.slice(0, 8).map((m) => `- ${m.author} on ${m.record}: ${m.body.slice(0, 160)}`),
   ].join("\n");
   const { generateBriefing } = await import("../platform/ai");
-  return { text: await generateBriefing(ctx.name.split(" ")[0], facts), at: new Date().toISOString() };
+  return { text: await generateBriefing(ctx.name.split(" ")[0], facts, ctx), at: new Date().toISOString() };
 }

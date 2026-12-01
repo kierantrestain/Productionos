@@ -5,16 +5,14 @@
  * validated (every page/component reference must exist in the planned data model) before apply, and
  * applied through the same createSystem path as templates. AI-proposed automations are created OFF.
  */
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { FIELD_TYPES } from "@/lib/platform/fields";
 import type { Ctx } from "../auth/context";
 import { invalid } from "../errors";
-import { aiClient } from "../platform/ai";
+import { aiStructured } from "../ai/router";
 import { validateSpec, type BaseSpec, type SpecTable } from "../platform/spec";
 import { createSystem, type AppSpec, type NPage } from "./templates";
 
-const MODEL = "claude-opus-5-5";
 const FTYPES = FIELD_TYPES.filter((t) => !["lookup", "button", "barcode", "aiText", "attachment", "user", "createdBy", "lastModifiedBy", "autonumber", "createdTime", "lastModifiedTime"].includes(t));
 const S = z.string();
 const Cond = z.object({ field: S, op: z.enum(["is", "isNot", "isAnyOf", "isNoneOf", "contains", "isEmpty", "isNotEmpty", "isChecked", "isNotChecked", ">", "<", ">=", "<="]), value: S.describe("Choice name for selects; number as text; empty for isEmpty etc.") });
@@ -105,7 +103,7 @@ export function planToSpecs(p: Plan): { base: BaseSpec; app: AppSpec } {
   return { base, app };
 }
 
-export async function planSystem(description: string, previous?: Plan, change?: string): Promise<{ plan: Plan; problems: string[] }> {
+export async function planSystem(ctx: Pick<Ctx, "orgId" | "userId">, description: string, previous?: Plan, change?: string): Promise<{ plan: Plan; problems: string[] }> {
   const text = description.trim();
   if (text.length < 8 || text.length > 4000) throw invalid("Describe the system in 8–4,000 characters.");
   const content = previous && change?.trim()
@@ -114,10 +112,7 @@ export async function planSystem(description: string, previous?: Plan, change?: 
   let plan: Plan | null = null; let problems: string[] = [];
   const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content }];
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await aiClient().messages.parse({ model: MODEL, max_tokens: 32000, output_config: { effort: "medium", format: zodOutputFormat(PlanSchema) }, system: SYSTEM, messages });
-    if (res.stop_reason === "refusal") throw invalid("The AI declined this request. Try rephrasing it.");
-    if (res.stop_reason === "max_tokens") throw invalid("The plan was too large. Ask for fewer tables or pages.");
-    plan = res.parsed_output; if (!plan) throw invalid("The AI returned an unreadable plan. Try again.");
+    plan = await aiStructured(ctx, { purpose: "planner", maxTokens: 32000, system: SYSTEM, messages }, PlanSchema, "system_plan") as Plan;
     problems = checkPlan(plan);
     try { planToSpecs(plan); } catch (e) { problems.push((e as Error).message); }
     if (!problems.length) break;

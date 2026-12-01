@@ -5,7 +5,6 @@
  * person approves it, and approval executes with the approver's permissions. No email, chat-app or
  * external sends. Transcripts are append-only and replayed unchanged.
  */
-import Anthropic from "@anthropic-ai/sdk";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { agentMessages, agentThreads, baseAgents, baseApprovals, baseTables } from "@/db/schema";
@@ -17,25 +16,30 @@ import { forbidden, invalid, notFound } from "../errors";
 import { atLeast, baseAccess, requireRole } from "./access";
 import { fileApproval } from "./approvals";
 import { runView } from "./query";
-import { aiConfigured } from "./ai";
-import { aiProvider, localAiClient } from "./local-ai";
+import { __setTestAdapter, complete } from "../ai/router";
+import { legacyClientAdapter } from "../ai/legacy-client";
+import type { AiBlock, AiMessage, AiTool, ProviderId } from "../ai/types";
 import { composioConfigured, isReadTool, listAppTools, myConnections, runAppTool } from "../integrations/composio";
-import { chatgptResponses } from "../integrations/chatgpt";
 
-const MODEL = "claude-opus-5-5";
 const MAX_STEPS = 8;
 const MAX_THREAD_MESSAGES = 120;
-type Msg = Anthropic.Beta.Messages.BetaMessageParam;
-type Client = { beta: { messages: { create: (body: Record<string, unknown>) => Promise<Anthropic.Beta.Messages.BetaMessage> } } };
-let clientOverride: Client | null = null;
+/** Stored transcript block (kept in the original on-disk shape so existing conversations replay unchanged). */
+type StoredBlock = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
+type Msg = { role: "user" | "assistant"; content: string | StoredBlock[] };
 /** Test seam: inject a fake model client (MOCK-ONLY tests). */
-export function __setAgentClient(c: Client | null) { clientOverride = c; }
-function client(): Client {
-  if (clientOverride) return clientOverride;
-  if (!aiConfigured()) throw invalid("AI isn't configured. An administrator must set ANTHROPIC_API_KEY, or point LOCAL_AI_BASE_URL at a private model.");
-  if (aiProvider() === "local") return localAiClient() as unknown as Client;
-  return new Anthropic() as unknown as Client;
-}
+export function __setAgentClient(c: unknown) { __setTestAdapter(c ? legacyClientAdapter(c) : null); }
+
+const toNeutral = (m: Msg): AiMessage => ({ role: m.role, content: typeof m.content === "string" ? m.content : m.content.flatMap((b): AiBlock[] =>
+  b.type === "text" ? [{ type: "text", text: b.text ?? "" }]
+  : b.type === "tool_use" ? [{ type: "tool_use", id: String(b.id), name: String(b.name), input: b.input ?? {} }]
+  : b.type === "tool_result" ? [{ type: "tool_result", toolUseId: String(b.tool_use_id), content: typeof b.content === "string" ? b.content : JSON.stringify(b.content), isError: !!b.is_error }]
+  : []) });
+const toStored = (blocks: AiBlock[]): StoredBlock[] => blocks.map((b) =>
+  b.type === "tool_result" ? { type: "tool_result", tool_use_id: b.toolUseId, content: b.content, ...(b.isError ? { is_error: true } : {}) }
+  : b.type === "tool_use" ? { type: "tool_use", id: b.id, name: b.name, input: b.input }
+  : b.type === "text" ? { type: "text", text: b.text } : { type: b.type });
+/** Agent provider preference → router provider ("claude" keeps meaning the Claude API where an owner enabled it). */
+const preferFor = (p?: string | null): ProviderId | null => p === "chatgpt" ? "chatgpt" : p === "claude" ? "anthropic_api" : p === "private" ? "private" : null;
 
 // ───────── Agent CRUD ─────────
 export async function listAgents(ctx: Ctx, baseId: string) {
@@ -129,9 +133,9 @@ function describeTool(name: string, input: Record<string, unknown>) {
 
 // ───────── Tools ─────────
 const pairs = { type: "array", items: { type: "object", properties: { field: { type: "string" }, value: { type: "string" } }, required: ["field", "value"], additionalProperties: false } };
-function toolDefs(canPropose: boolean, apps = false): Anthropic.Beta.Messages.BetaTool[] {
-  const t = (name: string, description: string, properties: Record<string, unknown>, required: string[]): Anthropic.Beta.Messages.BetaTool =>
-    ({ name, description, strict: true, input_schema: { type: "object", properties, required, additionalProperties: false } }) as Anthropic.Beta.Messages.BetaTool;
+function toolDefs(canPropose: boolean, apps = false): AiTool[] {
+  const t = (name: string, description: string, properties: Record<string, unknown>, required: string[]): AiTool =>
+    ({ name, description, inputSchema: { type: "object", properties, required, additionalProperties: false } });
   const read = [
     t("list_tables", "List the tables you can use, with their fields, field types and select options.", {}, []),
     t("search_records", "Find records in a table. Returns up to `limit` rows (max 25) with ids and field values as text. Use an empty query to list.", { table: { type: "string" }, query: { type: "string" }, limit: { type: "integer" } }, ["table", "query", "limit"]),
@@ -255,7 +259,7 @@ function systemPrompt(agent: typeof baseAgents.$inferSelect, tables: { name: str
 }
 
 /** Send a user message and run the agent loop. Returns the thread id. */
-export async function sendAgentMessage(ctx: Ctx, agentId: string, threadId: string | null, text: string, opts: { provider?: "claude" | "chatgpt" } = {}) {
+export async function sendAgentMessage(ctx: Ctx, agentId: string, threadId: string | null, text: string, opts: { provider?: string } = {}) {
   const { agent, role, tables } = await agentContext(ctx, agentId);
   const body = text.trim();
   if (!body || body.length > 8000) throw invalid("Messages must be 1–8,000 characters.");
@@ -277,49 +281,21 @@ export async function sendAgentMessage(ctx: Ctx, agentId: string, threadId: stri
   const tc: ToolCtx = { ctx, role, agent, tables, threadId: tid };
   const system = systemPrompt(agent, tables, ctx, apps);
   for (let step = 0; step < MAX_STEPS; step++) {
-    const res = (opts.provider ?? agent.provider) === "chatgpt" ? await chatgptTurn(ctx, system, tools, messages) : await client().beta.messages.create({
-      model: MODEL, max_tokens: 16000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
-      output_config: { effort: "medium" }, system, tools, messages,
-    });
-    await save({ role: "assistant", content: res.content } as unknown as Msg);
-    if (res.stop_reason === "refusal") break;
-    if (res.stop_reason === "pause_turn") continue;
-    const uses = res.content.filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === "tool_use");
-    if (res.stop_reason !== "tool_use" || !uses.length) break;
-    const results: Anthropic.Beta.Messages.BetaToolResultBlockParam[] = [];
+    const res = await complete(ctx, { purpose: agent.role === ASSISTANT_ROLE ? "assistant" : "agent", maxTokens: 16000, system, tools, messages: messages.map(toNeutral) }, { prefer: preferFor(opts.provider ?? agent.provider) });
+    await save({ role: "assistant", content: toStored(res.content.length ? res.content : [{ type: "text", text: "(No reply.)" }]) });
+    if (res.stopReason === "refusal") break;
+    if (res.stopReason === "pause") continue;
+    const uses = res.content.filter((b): b is Extract<AiBlock, { type: "tool_use" }> => b.type === "tool_use");
+    if (res.stopReason !== "tool_use" || !uses.length) break;
+    const results: AiBlock[] = [];
     for (const u of uses) {
-      try { results.push({ type: "tool_result", tool_use_id: u.id, content: await runTool(tc, u.name, (u.input ?? {}) as Record<string, unknown>) }); }
-      catch (e) { results.push({ type: "tool_result", tool_use_id: u.id, content: String((e as Error).message ?? e).slice(0, 1000), is_error: true }); }
+      try { results.push({ type: "tool_result", toolUseId: u.id, content: await runTool(tc, u.name, (u.input ?? {}) as Record<string, unknown>) }); }
+      catch (e) { results.push({ type: "tool_result", toolUseId: u.id, content: String((e as Error).message ?? e).slice(0, 1000), isError: true }); }
     }
-    await save({ role: "user", content: results });
+    await save({ role: "user", content: toStored(results) });
   }
   await db.update(agentThreads).set({ updatedAt: new Date() }).where(eq(agentThreads.id, tid));
   return { threadId: tid };
 }
 
-/**
- * One agent step on the chatting person's ChatGPT plan (Responses API). The transcript is stored in one
- * format (text / tool_use / tool_result blocks) and translated each turn, so agents can switch provider.
- */
-async function chatgptTurn(ctx: Ctx, system: string, tools: Anthropic.Beta.Messages.BetaTool[], messages: Msg[]) {
-  const input: Record<string, unknown>[] = [];
-  for (const m of messages) {
-    const blocks = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content as unknown as Record<string, unknown>[]);
-    for (const b of blocks) {
-      if (b.type === "text" && String(b.text ?? "").trim()) input.push({ role: m.role, content: String(b.text) });
-      else if (b.type === "tool_use") input.push({ type: "function_call", call_id: String(b.id), name: String(b.name), arguments: JSON.stringify(b.input ?? {}) });
-      else if (b.type === "tool_result") input.push({ type: "function_call_output", call_id: String(b.tool_use_id), output: typeof b.content === "string" ? b.content : JSON.stringify(b.content) });
-    }
-  }
-  const r = await chatgptResponses(ctx, {
-    instructions: system, input, parallel_tool_calls: false,
-    tools: tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: (t as { input_schema: unknown }).input_schema, strict: true })),
-  });
-  const content: Record<string, unknown>[] = [];
-  for (const o of r.output ?? []) {
-    if (o.type === "message") for (const c of (o as { content?: { type: string; text?: string }[] }).content ?? []) { if (c.type === "output_text" && c.text) content.push({ type: "text", text: c.text }); }
-    else if (o.type === "function_call") { const f = o as { call_id: string; name: string; arguments: string }; let args: unknown = {}; try { args = JSON.parse(f.arguments || "{}"); } catch { /* keep empty */ } content.push({ type: "tool_use", id: f.call_id, name: f.name, input: args }); }
-  }
-  if (!content.length) content.push({ type: "text", text: "(No reply.)" });
-  return { content, stop_reason: content.some((c) => c.type === "tool_use") ? "tool_use" : "end_turn" } as unknown as Anthropic.Beta.Messages.BetaMessage;
-}
+

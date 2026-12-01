@@ -151,7 +151,7 @@ describe("AI full-system planner (MOCK-ONLY model)", () => {
   it("plans, flags inconsistencies, revises, and applies through the shared builder path", async () => {
     const { __setAiClient } = await import("@/server/platform/ai");
     const { planSystem, applyPlan, checkPlan } = await import("@/server/apps/ai-plan");
-    const comp = (o: Record<string, unknown>) => ({ width: 12, title: "", table: "", aggregation: "count", field: "", groupBy: "", chart: "bar", format: "number", fields: [], filter: [], relatedVia: "", opensPage: "", text: "", buttonAction: "none", buttonPage: "", buttonSet: [], ...o });
+    const comp = (o: Record<string, unknown>) => ({ width: 12, title: "", table: "", aggregation: "count", field: "", groupBy: "", target: 0, chart: "bar", format: "number", fields: [], filter: [], relatedVia: "", opensPage: "", text: "", buttonAction: "none", buttonPage: "", buttonSet: [], ...o });
     const plan = (bad: boolean) => ({
       name: "Studio Ops", description: "Fictional demo", color: "purple", summary: "Jobs and crew.",
       tables: [
@@ -166,11 +166,11 @@ describe("AI full-system planner (MOCK-ONLY model)", () => {
     });
     let call = 0; const prompts: string[] = [];
     __setAiClient({ messages: { parse: async (body: { messages: { content: string }[] }) => { prompts.push(body.messages.at(-1)!.content); call++; return { stop_reason: "end_turn", parsed_output: plan(call === 1) }; } } });
-    const r = await planSystem("A studio operations system");
+    const r = await planSystem(owner, "A studio operations system");
     expect(call).toBe(2); // first plan had a bad field reference → one automatic repair round
     expect(prompts[1]).toMatch(/unknown field “Jobs.Revenue”/);
     expect(checkPlan(r.plan)).toEqual([]);
-    const rev = await planSystem("A studio operations system", r.plan, "Add a Fee KPI");
+    const rev = await planSystem(owner, "A studio operations system", r.plan, "Add a Fee KPI");
     expect(prompts.at(-1)).toMatch(/Revise the plan with this change/);
     const built = await applyPlan(owner, rev.plan);
     const { out } = await pageData(owner, built.slug);

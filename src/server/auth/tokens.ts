@@ -21,17 +21,22 @@ import { requireVerified } from "./account";
 import { newToken, sha256 } from "./password";
 import { contextForUser } from "./sessions";
 
-export type TokenKind = "api" | "mcp";
-export const TOKEN_PREFIX: Record<TokenKind, string> = { api: "pat_", mcp: "mcp_" };
+export type TokenKind = "api" | "mcp" | "mcp_oauth" | "mcp_refresh";
+export const TOKEN_PREFIX: Record<TokenKind, string> = { api: "pat_", mcp: "mcp_", mcp_oauth: "mcpo_", mcp_refresh: "mcpr_" };
 export const TOKEN_SCOPES: Record<TokenKind, readonly string[]> = {
   api: ["bases:read", "schema:read", "records:read", "records:write", "schema:write", "apps:read", "automations:run", "approvals:read"],
   mcp: ["workspace:read", "records:read", "records:write", "schema:propose", "apps:propose", "workflows:run", "tasks:read", "tasks:write"],
+  mcp_oauth: [], mcp_refresh: [],
 };
+TOKEN_SCOPES.mcp_oauth = TOKEN_SCOPES.mcp; TOKEN_SCOPES.mcp_refresh = TOKEN_SCOPES.mcp;
 const ASSIGNABLE: WorkspaceRole[] = ["reader", "commenter", "editor", "creator", "owner"];
 
 export async function createToken(ctx: Ctx, input: { kind: TokenKind; name: string; scopes: string[]; maxRole?: string; baseIds?: string[] | null; expiresInDays?: number | null }) {
   if (ctx.via && ctx.via !== "session") throw forbidden("Tokens can only be created from a signed-in session.");
-  if (roleRank(ctx.platformRole) < roleRank("creator")) throw forbidden("Only owners and creators can create tokens.");
+  // REST tokens are an integration tool for builders; MCP tokens let any member connect their own AI client
+  // (always acting as themselves, capped by their own role).
+  if (input.kind === "api" && roleRank(ctx.platformRole) < roleRank("creator")) throw forbidden("Only owners and creators can create tokens.");
+  if (roleRank(ctx.platformRole) < roleRank("reader")) throw forbidden("Portal accounts can't create tokens.");
   requireVerified(ctx, "create tokens");
   const name = input.name.trim();
   if (!name || name.length > 80) throw invalid("Name the token (up to 80 characters).");
@@ -73,7 +78,7 @@ export type TokenAuth = { ok: true; ctx: Ctx; scopes: string[]; tokenId: string 
 
 /** Resolve a bearer token to a capped, scoped context — or a precise refusal. */
 export async function authenticateToken(raw: string, kind: TokenKind, scope?: string): Promise<TokenAuth> {
-  if (!raw.startsWith(TOKEN_PREFIX[kind])) return { ok: false, status: 401, type: "AUTHENTICATION_REQUIRED", message: `Send a ${kind === "mcp" ? "MCP" : "personal access"} token as \`Authorization: Bearer ${TOKEN_PREFIX[kind]}…\`.` };
+  if (!raw.startsWith(TOKEN_PREFIX[kind])) return { ok: false, status: 401, type: "AUTHENTICATION_REQUIRED", message: `Send a ${kind === "api" ? "personal access" : "MCP"} token as \`Authorization: Bearer ${TOKEN_PREFIX[kind]}…\`.` };
   const [t] = await db.select().from(apiTokens).where(and(eq(apiTokens.tokenHash, sha256(raw)), isNull(apiTokens.revokedAt))).limit(1);
   if (!t || !t.createdBy || t.kind !== kind) return { ok: false, status: 401, type: "INVALID_TOKEN", message: "The token is invalid or has been revoked." };
   if (t.expiresAt && t.expiresAt < new Date()) return { ok: false, status: 401, type: "TOKEN_EXPIRED", message: "The token has expired. Create a new one." };
@@ -82,6 +87,6 @@ export async function authenticateToken(raw: string, kind: TokenKind, scope?: st
   if (!live) return { ok: false, status: 401, type: "INVALID_TOKEN", message: "The token's owner no longer has access to this workspace." };
   if (live.platformRole === "portal") return { ok: false, status: 403, type: "FORBIDDEN", message: "Portal accounts can't use tokens." };
   await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, t.id));
-  const ctx: Ctx = { ...live, name: `${kind === "mcp" ? "MCP" : "API"}: ${t.name}`, platformRole: minRole(live.platformRole, t.maxRole), roleCap: t.maxRole, baseScope: t.baseIds ?? null, via: kind === "mcp" ? "mcp_token" : "api_token" };
+  const ctx: Ctx = { ...live, name: `${kind === "api" ? "API" : "MCP"}: ${t.name}`, platformRole: minRole(live.platformRole, t.maxRole), roleCap: t.maxRole, baseScope: t.baseIds ?? null, via: kind === "api" ? "api_token" : "mcp_token" };
   return { ok: true, ctx, scopes: t.scopes, tokenId: t.id };
 }

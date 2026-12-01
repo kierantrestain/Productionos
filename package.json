@@ -2,7 +2,7 @@
   "name": "bang-on-os",
   "version": "1.0.0-rc.1",
   "private": true,
-  "description": "Bang On OS \u2014 AI-native business operating system: databases, apps, automations, agents, reports and integrations without code.",
+  "description": "Bang On OS — AI-native business operating system: databases, apps, automations, agents, reports and integrations without code.",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=20"
@@ -27,7 +27,6 @@
     "admin:grant": "tsx scripts/platform-admin.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.10.0",
     "@astryxdesign/core": "0.7.16",
     "@astryxdesign/theme-neutral": "0.7.16",
     "@aws-sdk/client-s3": "^3.1172.0",

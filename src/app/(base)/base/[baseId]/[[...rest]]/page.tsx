@@ -52,7 +52,7 @@ export default async function BasePage({ params }: { params: Promise<{ baseId: s
       create: atLeast(role, perms.create ?? "editor"), edit: atLeast(role, perms.edit ?? "editor"), delete: atLeast(role, perms.delete ?? "editor"),
       comment: atLeast(role, "commenter"), schema: atLeast(role, "creator"), collabViews: atLeast(role, "creator"),
     },
-    aiConfigured: aiConfigured(),
+    aiConfigured: await aiConfigured(ctx),
   };
   return <BaseApp data={data} />;
 }

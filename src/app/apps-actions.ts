@@ -97,7 +97,7 @@ export async function planSystemAction(description: string, previous?: import("@
     const ctx = await requireContext();
     if (!["owner", "creator"].includes(ctx.platformRole)) throw new Error("Only owners and creators can design systems.");
     const { planSystem } = await import("@/server/apps/ai-plan");
-    return planSystem(description, previous, change);
+    return planSystem(ctx, description, previous, change);
   });
 }
 export async function applyPlanAction(plan: import("@/server/apps/ai-plan").Plan) {

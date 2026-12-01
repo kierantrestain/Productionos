@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Building2, KeyRound, Keyboard, Palette, Plug, ScrollText, ShieldCheck, SlidersHorizontal, UserRound, Users, Code2 } from "lucide-react";
+import { Building2, KeyRound, Keyboard, Palette, Plug, ScrollText, ShieldCheck, SlidersHorizontal, UserRound, Users, Code2, Sparkles } from "lucide-react";
 
 type Item = { href: string; label: string; icon: React.ComponentType<{ size?: number }>; tab?: string; show: boolean };
 /** One Settings area for everything personal and workspace-wide, with a single navigation. */
@@ -20,6 +20,7 @@ export function SettingsFrame({ role, orgName, children }: { role: string; orgNa
     [orgName, [
       { href: "/workspace/members", label: "Members & roles", icon: Users, show: manager },
       { href: "/workspace/security", label: "Security & single sign-on", icon: ShieldCheck, show: owner },
+      { href: "/workspace/ai", label: "AI & external clients", icon: Sparkles, show: true },
       { href: "/workspace/api", label: "API & access tokens", icon: Code2, show: manager },
       { href: "/workspace/audit", label: "Audit log", icon: ScrollText, show: owner },
       { href: "/workspace/settings?tab=integrations", tab: "integrations", label: "Integrations & status", icon: SlidersHorizontal, show: owner },

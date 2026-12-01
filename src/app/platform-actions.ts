@@ -153,7 +153,8 @@ export async function importSpreadsheetAction(form: FormData) {
 // ───────────── AI ─────────────
 export async function aiStatusAction() {
   const { aiConfigured } = await import("@/server/platform/ai");
-  return { configured: aiConfigured() };
+  const ctx = await requireContext();
+  return { configured: await aiConfigured(ctx) };
 }
 /** Describe a system in plain English → Claude designs the base → built in one transaction. */
 export async function aiBuildBaseAction(description: string, preview = false) {
@@ -161,7 +162,7 @@ export async function aiBuildBaseAction(description: string, preview = false) {
     const ctx = await requireContext();
     if (!["owner", "creator"].includes(ctx.platformRole)) throw new Error("Only owners and creators can create bases.");
     const { generateBaseSpec } = await import("@/server/platform/ai");
-    const spec = await generateBaseSpec(description);
+    const spec = await generateBaseSpec(description, ctx);
     const summary = { name: spec.name, tables: spec.tables.map((t) => ({ name: t.name, fields: t.fields.map((f) => `${f.name} · ${f.type}`), rows: t.records?.length ?? 0 })) };
     if (preview) return { spec, summary, baseId: null as string | null };
     const { createBaseFromSpec } = await import("@/server/platform/spec");
@@ -197,7 +198,7 @@ export async function aiFillFieldAction(fieldId: string, recordIds: string[]) {
       const files = mode === "analyze" && field.options.sourceFieldId
         ? await Promise.all(((row.values[field.options.sourceFieldId] as { id: string }[] | null) ?? []).slice(0, 4).map(async (a) => { const f = await readRecordAttachment(ctx, a.id); return { type: f.meta.contentType, bytes: f.bytes, name: f.meta.filename }; }))
         : [];
-      cells.push({ recordId: row.id, fieldId, value: await generateAiCell(renderPrompt(field.options.prompt, lite as never, row.values), mode, files) });
+      cells.push({ recordId: row.id, fieldId, value: await generateAiCell(renderPrompt(field.options.prompt, lite as never, row.values), mode, files, ctx) });
     }
     await R.updateCells(ctx, cells);
     return cells.length;
@@ -210,7 +211,7 @@ export async function aiFilterAction(viewId: string, query: string) {
     const st = await S.loadBaseStructure(ctx, access.base.id);
     const fields = st.fields.filter((f) => f.tableId === view.tableId).map(S.asLite);
     const { naturalLanguageFilter } = await import("@/server/platform/ai");
-    return naturalLanguageFilter(query, fields);
+    return naturalLanguageFilter(query, fields, ctx);
   });
 }
 

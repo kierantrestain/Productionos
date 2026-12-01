@@ -97,7 +97,8 @@ export async function apiListRecords(ctx: Ctx, tableId: string, q: URLSearchPara
   }
   const limit = Math.min(Math.max(Number(q.get("pageSize") ?? 100) || 100, 1), MAX_PAGE);
   const offset = Math.max(Number(q.get("offset") ?? 0) || 0, 0);
-  const r = await runView(ctx, access.role, tableId, config, {});
+  const search = q.get("search")?.slice(0, 200) || undefined;
+  const r = await runView(ctx, access.role, tableId, config, { search });
   const only = q.getAll("fields[]").concat(q.getAll("fields")).map((s) => s.toLowerCase());
   const page = r.rows.slice(offset, offset + limit);
   return { records: page.map((row) => serialise(r.fields, row, only.length ? new Set(only) : undefined)), offset: offset + limit < r.rows.length ? String(offset + limit) : undefined, total: r.rows.length };

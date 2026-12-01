@@ -147,6 +147,9 @@ export const apiTokens = pgTable("api_tokens", {
   baseIds: jsonb("base_ids").$type<string[] | null>(),
   /** "api" (REST) | "mcp" (external AI clients). */
   kind: text("kind").notNull().default("api"),
+  /** OAuth: the registered client and the refresh-token family (rotation and revocation). */
+  clientId: text("client_id"),
+  familyId: uuid("family_id"),
   expiresAt: ts("expires_at"),
   lastUsedAt: ts("last_used_at"),
   revokedAt: ts("revoked_at"),
@@ -664,3 +667,45 @@ export const userConnections = pgTable("user_connections", {
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("user_connections_one").on(t.orgId, t.userId, t.provider)]);
+
+/** Every AI call (success or failure): provider, purpose, tokens, latency. Never stores prompts or outputs. */
+export const aiUsage = pgTable("ai_usage", {
+  id: id(),
+  orgId: uuid("org_id").notNull(),
+  userId: uuid("user_id"),
+  provider: text("provider").notNull(),
+  model: text("model").notNull().default(""),
+  purpose: text("purpose").notNull(),
+  status: text("status").notNull(), // ok | error
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  durationMs: integer("duration_ms").notNull().default(0),
+  error: text("error"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [index("ai_usage_org").on(t.orgId, t.createdAt)]);
+
+/** OAuth clients registered by MCP clients (dynamic client registration; public clients with PKCE). */
+export const oauthClients = pgTable("oauth_clients", {
+  id: id(),
+  clientId: text("client_id").notNull().unique(),
+  name: text("name").notNull(),
+  redirectUris: jsonb("redirect_uris").$type<string[]>().notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** Single-use authorisation codes (hashed), bound to client, redirect URI, PKCE challenge, user and organisation. */
+export const oauthCodes = pgTable("oauth_codes", {
+  id: id(),
+  codeHash: text("code_hash").notNull().unique(),
+  clientId: text("client_id").notNull(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  scopes: jsonb("scopes").$type<string[]>().notNull(),
+  maxRole: text("max_role").notNull(),
+  baseIds: jsonb("base_ids").$type<string[] | null>(),
+  expiresAt: ts("expires_at").notNull(),
+  usedAt: ts("used_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});

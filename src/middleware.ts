@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * Signed-out visitors go straight to /login with a 307 before any page renders. This is only a fast
  * path: every page and action still checks the session itself (the cookie may be expired or revoked).
  */
-const PUBLIC = ["/login", "/signup", "/forgot-password", "/reset-password", "/verify-email", "/api", "/form", "/invite", "/setup", "/_next", "/favicon", "/robots"];
+const PUBLIC = ["/.well-known", "/oauth", "/login", "/signup", "/forgot-password", "/reset-password", "/verify-email", "/api", "/form", "/invite", "/setup", "/_next", "/favicon", "/robots"];
 export function middleware(req: NextRequest) {
   const p = req.nextUrl.pathname;
   if (PUBLIC.some((x) => p === x || p.startsWith(`${x}/`)) || /\.[a-z0-9]+$/i.test(p)) return NextResponse.next();

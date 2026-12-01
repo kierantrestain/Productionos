@@ -253,8 +253,8 @@ async function executeSteps(rc: RunCtx, a: Auto, tableId: string, recordId: stri
       const prompt = String(fill(act.prompt, snap.text));
       log.push(`AI: fill ${fieldName(act.fieldId)} from “${prompt.slice(0, 80)}”`);
       if (!dryRun) {
-        if (!aiConfigured()) throw new AppError("blocked", "No AI provider is connected for this workspace.");
-        await updateRecord(ctx, recordId, { [act.fieldId]: await generateAiText(prompt) }, { automationDepth: depth + 1 });
+        if (!(await aiConfigured(ctx))) throw new AppError("blocked", "No AI provider is connected for this automation's owner.");
+        await updateRecord(ctx, recordId, { [act.fieldId]: await generateAiText(prompt, ctx, "automation") }, { automationDepth: depth + 1 });
       }
     } else if (act.type === "notify") {
       const fromField = act.userFieldId ? ((snap.values[act.userFieldId] as unknown[] | null) ?? []).map((x) => (typeof x === "string" ? x : (x as { id?: string })?.id)).filter(Boolean) as string[] : [];
