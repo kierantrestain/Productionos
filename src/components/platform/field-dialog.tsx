@@ -8,7 +8,7 @@ import { FUNCTION_NAMES, toDisplay } from "@/lib/platform/formula";
 import { createFieldAction, listAutomationsAction, previewFieldChangeAction, updateFieldAction } from "@/app/platform-actions";
 import { FieldIcon } from "./icons";
 import type { BaseData, ClientField } from "./types";
-import { tableViewsAction } from "@/app/relations-actions";
+import { sharedDatasetsAction, tableViewsAction } from "@/app/relations-actions";
 
 const GROUPS: Record<string, string> = { basic: "Basic", choice: "Choices", date: "Date & time", relation: "Relationships", computed: "Calculated", advanced: "Advanced" };
 const inp: React.CSSProperties = { width: "100%", height: 34, border: "1px solid var(--color-border)", borderRadius: 6, background: "var(--color-background-surface)", color: "var(--color-text-primary)", font: "inherit", padding: "0 10px" };
@@ -28,6 +28,8 @@ export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initi
   const [perm, setPerm] = useState({ edit: field?.permissions?.edit ?? "", hiddenBelow: field?.permissions?.hiddenBelow ?? "" });
   const [err, setErr] = useState("");
   const set = (p: Partial<FieldOptions>) => setO((x) => ({ ...x, ...p }));
+  const [shared, setShared] = useState<{ id: string; name: string; baseName: string }[]>([]);
+  useEffect(() => { if (type === "link" && !editing) sharedDatasetsAction(data.base.id).then((r) => { if (r.ok) setShared(r.data); }); }, [type, editing, data.base.id]);
   const [inverseSingle, setInverseSingle] = useState(false);
   const linkFields = tableFields.filter((f) => f.type === "link" && f.id !== field?.id);
   const linkedTableOf = (linkFieldId?: string) => data.allFields.find((f) => f.id === linkFieldId)?.options.linkedTableId;
@@ -104,7 +106,8 @@ export function FieldDialog({ data, field, afterFieldId, onClose, onSaved, initi
       {type === "link" && (
         <>
           <label style={lbl} htmlFor="fd-lt">Link to table</label>
-          <select id="fd-lt" style={inp} disabled={editing} value={o.linkedTableId ?? ""} onChange={(e) => set({ linkedTableId: e.target.value })}><option value="">Choose a table…</option>{data.tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+          <select id="fd-lt" style={inp} disabled={editing} value={o.linkedTableId ?? ""} onChange={(e) => set({ linkedTableId: e.target.value })}><option value="">Choose a table…</option><optgroup label="This base">{data.tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>{shared.length > 0 && <optgroup label="Shared datasets (other bases)">{shared.map((t) => <option key={t.id} value={t.id}>{t.name} — {t.baseName}</option>)}</optgroup>}</select>
+          {shared.some((t) => t.id === o.linkedTableId) && <p style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>Links to a shared dataset are one-way: that base isn&apos;t changed, and people need access to it to see the linked records.</p>}
           {o.linkedTableId && <LinkRelationship data={data} o={o} set={set} editing={editing} field={field} inverseSingle={inverseSingle} setInverseSingle={setInverseSingle} />}
           {!editing && <p style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>A matching link field is added to the other table automatically, and both stay in sync.</p>}
         </>

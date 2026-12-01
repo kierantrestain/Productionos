@@ -42,21 +42,30 @@ export class Computer {
     const [table] = await db.select().from(baseTables).where(and(eq(baseTables.id, tableId), eq(baseTables.orgId, this.ctx.orgId))).limit(1);
     if (!table) throw notFound("Table not found.");
     this.baseId ??= table.baseId;
+    // Another base's table is readable only when it's a shared dataset AND the caller can open that base;
+    // then only its published fields exist here. Anything else (e.g. tampered options) exposes nothing.
+    let crossRole: string | null = null;
     if (table.baseId !== this.baseId) {
-      // Cross-base reference (only possible through tampered options): expose nothing from it.
-      const empty: TableState = { table, fields: [], records: [], byId: new Map(), values: new Map() };
-      this.tables.set(tableId, empty);
-      return empty;
+      const shared = table.permissions?.shared;
+      const access = shared?.enabled ? await import("./access").then((m) => m.baseAccess(this.ctx, table.baseId)).catch(() => null) : null;
+      if (!access) {
+        const empty: TableState = { table, fields: [], records: [], byId: new Map(), values: new Map() };
+        this.tables.set(tableId, empty);
+        return empty;
+      }
+      crossRole = access.role;
     }
+    const published = crossRole ? new Set([...(table.permissions?.shared?.fieldIds ?? []), table.primaryFieldId ?? ""]) : null;
     const fields = (await db.select().from(baseFields).where(and(eq(baseFields.tableId, tableId), isNull(baseFields.archivedAt))).orderBy(asc(baseFields.sortOrder), asc(baseFields.createdAt)))
-      .map((f) => ({ id: f.id, name: f.name, type: f.type as FieldType, options: f.options as FieldOptions, description: f.description, permissions: f.permissions }));
+      .map((f) => ({ id: f.id, name: f.name, type: f.type as FieldType, options: f.options as FieldOptions, description: f.description, permissions: f.permissions }))
+      .filter((f) => !published || (published.has(f.id) && !["link", "lookup", "rollup", "count"].includes(f.type) && fieldVisible(crossRole!, f)));
     const only = this.only.get(tableId);
     let records = only && !only.length ? [] : await db.select().from(baseRecords).where(and(eq(baseRecords.tableId, tableId), isNull(baseRecords.deletedAt), ...(only ? [inArray(baseRecords.id, only.filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 5000))] : []))).orderBy(asc(baseRecords.sortOrder), asc(baseRecords.autonumber));
     // Record-level policy: hidden records don't exist for this caller — not in views, links, lookups, rollups or counts.
     const policy = table.permissions?.records;
     if (policy && policy.mode !== "all") {
-      const role = this.role ?? (await import("./access").then((m) => m.baseAccess(this.ctx, table.baseId))).role;
-      this.role ??= role;
+      const role = crossRole ?? this.role ?? (await import("./access").then((m) => m.baseAccess(this.ctx, table.baseId))).role;
+      if (!crossRole) this.role ??= role;
       if (policyApplies(policy, role)) {
         const shares = await sharedIds(this.ctx, records.map((r) => r.id));
         records = records.filter((r) => visibleUnderPolicy(this.ctx, policy, r, shares));

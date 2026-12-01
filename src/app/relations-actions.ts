@@ -61,3 +61,18 @@ export async function tableViewsAction(tableId: string) {
     return rows.filter((v) => !v.owner && v.type !== "form").map((v) => ({ id: v.id, name: v.name }));
   });
 }
+
+/** Shared datasets in this organisation that the caller can open (excluding the given base). */
+export async function sharedDatasetsAction(excludeBaseId: string) {
+  return toResult(async () => {
+    const ctx = await requireContext();
+    const { db } = await import("@/db");
+    const { baseTables, bases } = await import("@/db/schema");
+    const { and, eq, isNull, ne, sql } = await import("drizzle-orm");
+    const { baseRoles } = await import("@/server/platform/access");
+    const rows = await db.select({ id: baseTables.id, name: baseTables.name, baseId: baseTables.baseId, baseName: bases.name }).from(baseTables).innerJoin(bases, eq(bases.id, baseTables.baseId))
+      .where(and(eq(baseTables.orgId, ctx.orgId), ne(baseTables.baseId, excludeBaseId), isNull(baseTables.archivedAt), isNull(bases.archivedAt), sql`(${baseTables.permissions} -> 'shared' ->> 'enabled')::boolean is true`));
+    const roles = await baseRoles(ctx, [...new Set(rows.map((r) => r.baseId))]);
+    return rows.filter((r) => roles.has(r.baseId)).map((r) => ({ id: r.id, name: r.name, baseName: r.baseName }));
+  });
+}

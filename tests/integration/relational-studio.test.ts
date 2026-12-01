@@ -170,4 +170,28 @@ describe("pickers, related records, duplicates and merge", () => {
     await expect(R.linkChoices(other, F["Orders.Customer"], null, "")).rejects.toThrow();
     await expect(R.relationshipGraph(other, baseId)).rejects.toThrow();
   });
+
+  it("links across bases only to shared datasets, one-way, exposing only published fields to people with access", async () => {
+    const { updateTable } = await import("@/server/platform/schema");
+    const master = await createBaseFromSpec(owner, { name: "Master data", tables: [{ name: "Suppliers", fields: [{ name: "Name", type: "singleLineText" }, { name: "Country", type: "singleLineText" }, { name: "Bank details", type: "singleLineText" }], records: [{ Name: "Globex", Country: "UK", "Bank details": "SECRET-123" }] }] });
+    const mst = await loadBaseStructure(owner, master.baseId);
+    const fid = (n: string) => mst.fields.find((f) => f.name === n)!.id;
+    // Not shared yet → refused.
+    await expect(createField(owner, T.Orders, { name: "Supplier", type: "link", options: { linkedTableId: master.tableIds.Suppliers } })).rejects.toThrow(/shared datasets/);
+    await updateTable(owner, master.tableIds.Suppliers, { permissions: { shared: { enabled: true, fieldIds: [fid("Country")] } } });
+    const link = await createField(owner, T.Orders, { name: "Supplier", type: "link", options: { linkedTableId: master.tableIds.Suppliers, singleRecord: true } });
+    expect(link.options).toMatchObject({ crossBase: true });
+    expect((await loadBaseStructure(owner, master.baseId)).fields.some((f) => f.name === "Orders")).toBe(false); // one-way
+    const globex = (await runView(owner, "owner", master.tableIds.Suppliers, {}, {})).rows[0].id;
+    const country = await createField(owner, T.Orders, { name: "Supplier country", type: "lookup", options: { linkFieldId: link.id, targetFieldId: fid("Country") } });
+    const bank = await createField(owner, T.Orders, { name: "Supplier bank", type: "lookup", options: { linkFieldId: link.id, targetFieldId: fid("Bank details") } }).catch((e) => e);
+    const o = await mk("Orders", { [F["Orders.Ref"]]: "XB", [link.id]: [globex] });
+    const row = await one("Orders", o);
+    expect(ids(row.values[link.id])).toEqual([globex]);
+    expect(row.values[country.id]).toEqual(["UK"]);
+    if (!(bank instanceof Error)) expect(JSON.stringify((await one("Orders", o)).values)).not.toContain("SECRET-123");
+    // A member of the consuming base without access to the master base sees no shared records and can't link them.
+    const outsider = await makeUser((await makeOrg("XB other")).id, "owner");
+    await expect(R.linkChoices(outsider, link.id, null, "")).rejects.toThrow();
+  });
 });

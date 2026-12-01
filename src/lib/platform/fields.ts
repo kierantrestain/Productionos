@@ -25,6 +25,7 @@ export interface FieldOptions {
   linkedTableId?: string;                 // link
   inverseFieldId?: string;                // link
   singleRecord?: boolean;                 // link: limit to one record
+  crossBase?: boolean;                    // link: one-way link to another base's shared dataset (no reverse field)
   pickerViewId?: string;                  // link: choose only from this view of the linked table
   displayFieldIds?: string[];             // link: extra fields shown in pickers and chips' previews (≤ 3)
   pickerFilter?: { fieldId: string; matchFieldId: string }; // link: linked record's <fieldId> must match this record's <matchFieldId>

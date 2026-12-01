@@ -1,6 +1,7 @@
 "use client";
 import { RecycleBin } from "./recycle-bin";
 import { DuplicatesDialog } from "./duplicates-dialog";
+import { ShareDatasetDialog } from "./share-dataset-dialog";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -55,6 +56,7 @@ export function BaseApp({ data }: { data: BaseData }) {
   const [confirm, setConfirm] = useState<{ title: string; body: string; run: () => Promise<void> } | null>(null);
   const [binOpen, setBinOpen] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
+  const [shareDs, setShareDs] = useState(false);
   const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
   const [viewQ, setViewQ] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -204,6 +206,7 @@ export function BaseApp({ data }: { data: BaseData }) {
             { label: "Edit table permissions", onClick: () => setConfirm({ title: "Table permissions", body: "perm", run: async () => {} }) },
             { label: "Recycle bin", onClick: () => setBinOpen(true) },
             ...(data.can.edit && data.can.delete ? [{ label: "Find duplicates…", onClick: () => setDupOpen(true) }] : []),
+            ...(data.can.schema ? [{ label: "Share as a dataset…", onClick: () => setShareDs(true) }] : []),
             ...(data.tables.length > 1 ? [{ type: "divider" as const }, { label: "Delete table", variant: "destructive" as const, onClick: () => setConfirm({ title: `Delete table “${t.name}”?`, body: "All its records, views and fields are archived, and link fields pointing to it from other tables are removed.", run: async () => { const r = await archiveTableAction(t.id); if (!r.ok) notify(r.error); else { router.push(`/base/${data.base.id}`); router.refresh(); } } }) }] : []),
           ]} renderTrigger={(tp) => <button type="button" {...tp} aria-current="page" className="p-tabletab">{t.name}<ChevronDown size={13} /></button>} />
         ) : (
@@ -268,6 +271,7 @@ export function BaseApp({ data }: { data: BaseData }) {
       {tablesPop && <TableSwitcher anchor={tablesPop} tables={data.tables} currentId={data.table.id} hidden={hiddenTables} onToggleHidden={toggleHidden} onPick={(id) => { setTablesPop(null); if (id !== data.table.id) go(id); }} onAdd={data.can.schema ? (r) => { setTablesPop(null); setAddTablePop(r); } : undefined} onClose={() => { setTablesPop(null); router.refresh(); }} onReorder={data.can.schema ? async (ids) => { const r = await reorderTablesAction(data.base.id, ids); if (!r.ok) notify(r.error); } : undefined} />}
       {addTablePop && <AddTableMenu anchor={addTablePop} onClose={() => setAddTablePop(null)} aiConfigured={data.aiConfigured} onBlank={addBlankTable} onImport={() => setImportOpen(true)} onSync={() => router.push(`/base/${data.base.id}/sync`)} onAi={() => setAiOpen(true)} />}
       <AiBuilderDialog isOpen={aiOpen} onClose={() => setAiOpen(false)} />
+      {shareDs && <ShareDatasetDialog tableId={data.table.id} tableName={data.table.name} fields={data.allFields} current={(data.table.permissions as { shared?: { enabled: boolean; fieldIds: string[] } }).shared} onClose={() => setShareDs(false)} onSaved={() => { setShareDs(false); router.refresh(); notify("Saved."); }} />}
       {dupOpen && <DuplicatesDialog tableId={data.table.id} tableName={data.table.name} fields={data.allFields} onClose={() => setDupOpen(false)} onMerged={() => { reload(); router.refresh(); }} />}
       {binOpen && <RecycleBin tableId={data.table.id} tableName={data.table.name} onClose={() => setBinOpen(false)} onRestored={() => router.refresh()} />}
       {confirm && confirm.body === "perm" ? <TablePermsDialog data={data} onClose={() => setConfirm(null)} onSaved={() => { setConfirm(null); router.refresh(); notify("Table permissions saved"); }} /> : confirm && (

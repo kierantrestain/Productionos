@@ -359,6 +359,8 @@ export interface TablePermissions {
   create?: string; edit?: string; delete?: string;
   /** Record-level access policy for people below `appliesBelow` (default creator). */
   records?: { mode: "all" | "own" | "own_or_assigned"; assigneeFieldId?: string; appliesBelow?: string };
+  /** Shared dataset: other bases in the organisation may link to this table (one-way) and read these fields. */
+  shared?: { enabled: boolean; fieldIds: string[] };
 }
 export const baseTables = pgTable("base_tables", {
   ...common(),

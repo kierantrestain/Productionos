@@ -72,12 +72,20 @@ function withDefaults(fields: FieldDefLite[], vals: Values): Values {
   return out;
 }
 
-async function assertLinkTargets(tx: Tx, fields: FieldDefLite[], vals: Values) {
+async function assertLinkTargets(tx: Tx, fields: FieldDefLite[], vals: Values, ctx?: Ctx) {
   for (const f of fields.filter((x) => x.type === "link" && x.id in vals)) {
     const ids = (vals[f.id] as string[]) ?? [];
     if (!ids.length) continue;
     const ok = await tx.select({ id: baseRecords.id }).from(baseRecords).where(and(eq(baseRecords.tableId, f.options.linkedTableId!), inArray(baseRecords.id, ids), isNull(baseRecords.deletedAt)));
     if (ok.length !== new Set(ids).size) throw invalid(`${f.name}: some linked records no longer exist`);
+    // Shared datasets from another base: the writer must be able to see each referenced record there.
+    if (f.options.crossBase && ctx && ctx.via !== "system") {
+      const { runView } = await import("./query");
+      const { tableContext: tc } = await import("./schema");
+      const { access } = await tc(ctx, f.options.linkedTableId!).catch(() => { throw forbidden(`${f.name}: you don't have access to the shared dataset.`); });
+      const seen = await runView(ctx, access.role, f.options.linkedTableId!, {}, { recordIds: ids, limit: 500 });
+      if (seen.rows.length !== new Set(ids).size) throw forbidden(`${f.name}: some records of the shared dataset aren't available to you.`);
+    }
   }
 }
 
@@ -119,7 +127,7 @@ export async function createRecords(ctx: Ctx, tableId: string, rows: Values[], o
     const created: string[] = [];
     for (const [i, row] of rows.entries()) {
       const vals = withDefaults(fields, preparePatch(role, fields, row));
-      await assertLinkTargets(tx, fields, vals);
+      await assertLinkTargets(tx, fields, vals, ctx);
       await enforceConstraints(tx, tableId, fields, vals, null, opts.origin ?? "user");
       const seq = await nextAutonumber(tx, tableId);
       const sortOrder = opts.afterRecordId ? base + (i + 1) / (rows.length + 1) : seq;
@@ -154,7 +162,7 @@ export async function updateRecord(ctx: Ctx, recordId: string, patch: Values, op
     await assertRecordAllowed(ctx, access.role, table.permissions, cur, "edit", tx);
     const fields = await fieldsOf(tx, cur.tableId);
     const vals = preparePatch(access.role, fields, patch);
-    await assertLinkTargets(tx, fields, vals);
+    await assertLinkTargets(tx, fields, vals, ctx);
     await enforceConstraints(tx, cur.tableId, fields, { ...cur.data, ...vals }, cur.id, opts.origin ?? "user");
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const [k, v] of Object.entries(vals)) if (JSON.stringify(cur.data[k] ?? null) !== JSON.stringify(v ?? null)) changes[k] = { from: cur.data[k] ?? null, to: v };

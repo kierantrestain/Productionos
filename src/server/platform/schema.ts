@@ -123,8 +123,15 @@ export async function updateTable(ctx: Ctx, tableId: string, patch: { name?: str
   if (patch.name !== undefined) { if (!patch.name.trim()) throw invalid("Name the table."); set.name = patch.name.trim().slice(0, 120); }
   if (patch.description !== undefined) set.description = patch.description;
   if (patch.permissions) {
-    const { records, ...roles } = patch.permissions as TablePermissions;
-    for (const v of Object.values(roles)) if (v && !rank(v)) throw invalid("Unknown role");
+    const { records, shared, ...roles } = patch.permissions as TablePermissions;
+    for (const v of Object.values(roles)) if (v && !rank(v as string)) throw invalid("Unknown role");
+    if (shared) {
+      // Publishing a shared dataset is an owner/creator decision; only real fields of this table can be published.
+      const own = await db.select({ id: baseFields.id, type: baseFields.type }).from(baseFields).where(and(eq(baseFields.tableId, tableId), isNull(baseFields.archivedAt)));
+      const ids = (shared.fieldIds ?? []).filter((id) => own.some((f) => f.id === id && !["link", "lookup", "rollup", "count", "aiText", "button"].includes(f.type))).slice(0, 50);
+      patch.permissions = { ...patch.permissions, shared: { enabled: !!shared.enabled, fieldIds: ids } };
+      await audit(db, ctx, shared.enabled ? "share_dataset" : "unshare_dataset", "base_tables", tableId, { meta: { fields: ids.length } });
+    }
     if (records) {
       if (!["all", "own", "own_or_assigned"].includes(records.mode)) throw invalid("Unknown record access mode.");
       if (records.appliesBelow && !rank(records.appliesBelow)) throw invalid("Unknown role");
@@ -133,7 +140,10 @@ export async function updateTable(ctx: Ctx, tableId: string, patch: { name?: str
         if (!f || f.type !== "user") throw invalid("Choose a person field for assignment.");
       }
     }
-    set.permissions = { ...roles, ...(records ? { records: { mode: records.mode, assigneeFieldId: records.mode === "own_or_assigned" ? records.assigneeFieldId : undefined, appliesBelow: records.appliesBelow ?? "creator" } } : {}) };
+    const cur = (table.permissions ?? {}) as TablePermissions;
+    set.permissions = { ...(Object.keys(roles).length || records ? roles : { create: cur.create, edit: cur.edit, delete: cur.delete }),
+      ...(records ? { records: { mode: records.mode, assigneeFieldId: records.mode === "own_or_assigned" ? records.assigneeFieldId : undefined, appliesBelow: records.appliesBelow ?? "creator" } } : !Object.keys(roles).length && cur.records ? { records: cur.records } : {}),
+      ...((patch.permissions as TablePermissions).shared ? { shared: (patch.permissions as TablePermissions).shared } : cur.shared ? { shared: cur.shared } : {}) };
   }
   if (patch.primaryFieldId) {
     const [f] = await db.select().from(baseFields).where(and(eq(baseFields.id, patch.primaryFieldId), eq(baseFields.tableId, tableId))).limit(1);
@@ -230,16 +240,24 @@ export async function createField(ctx: Ctx, tableId: string, input: { name: stri
     const existing = await tx.select().from(baseFields).where(and(eq(baseFields.tableId, tableId), isNull(baseFields.archivedAt)));
     if (existing.some((f) => f.name.toLowerCase() === name.toLowerCase())) throw invalid(`A field called “${name}” already exists.`);
     let options = normaliseOptions(input.type, input.options ?? {});
+    let crossBase = false;
     if (input.type === "link") {
-      const [target] = await tx.select().from(baseTables).where(and(eq(baseTables.id, options.linkedTableId ?? "00000000-0000-0000-0000-000000000000"), eq(baseTables.baseId, table.baseId), isNull(baseTables.archivedAt))).limit(1);
-      if (!target) throw invalid("Choose a table in this base to link to.");
+      const [target] = await tx.select().from(baseTables).where(and(eq(baseTables.id, options.linkedTableId ?? "00000000-0000-0000-0000-000000000000"), eq(baseTables.orgId, ctx.orgId), isNull(baseTables.archivedAt))).limit(1);
+      if (!target) throw invalid("Choose a table to link to.");
+      if (target.baseId !== table.baseId) {
+        // Governed cross-base link: only to a shared dataset of this organisation that the creator can open.
+        if (!target.permissions?.shared?.enabled) throw invalid("Only shared datasets can be linked from another base. Ask its owners to share it.");
+        await baseAccess(ctx, target.baseId).catch(() => { throw invalid("You need access to the base that owns this shared dataset."); });
+        crossBase = true;
+        options = { ...options, singleRecord: options.singleRecord, crossBase: true } as FieldOptions;
+      }
     }
     options = await validateComputed(tx, tableId, input.type, options);
     const after = input.afterFieldId ? existing.find((f) => f.id === input.afterFieldId) : undefined;
     const sortOrder = after ? after.sortOrder + 0.5 : existing.length;
     const [f] = await tx.insert(baseFields).values({ orgId: ctx.orgId, createdBy: ctx.userId, tableId, name: name.slice(0, 120), type: input.type, options, description: input.description ?? null, sortOrder: Math.round(sortOrder * 2) }).returning();
     if (after) await renumberFields(tx, tableId);
-    if (input.type === "link") {
+    if (input.type === "link" && !crossBase) {
       // Two-way relation: create the inverse field in the linked table (or the same table for self-links).
       const targetId = options.linkedTableId!;
       const targetFields = await tx.select().from(baseFields).where(and(eq(baseFields.tableId, targetId), isNull(baseFields.archivedAt)));
