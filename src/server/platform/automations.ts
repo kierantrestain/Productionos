@@ -46,6 +46,8 @@ export type Action =
   | { type: "find_update"; tableId: string; conditions: NonNullable<ViewConfig["filters"]>; values: Record<string, unknown> }
   /** Pause: the remaining steps run later for the same record (top level only). */
   | { type: "wait"; amount: number; unit: "minutes" | "hours" | "days" }
+  /** Pause until a person approves (creators of the base, or the record's assignee in the approver field). */
+  | { type: "request_approval"; message: string }
   | { type: "branch"; conditions: NonNullable<ViewConfig["filters"]>; then: Action[]; else: Action[] }
   /** Event-triggered agent work: queue a task for an AI agent (runs in the background, proposals need approval). */
   | { type: "assign_agent_task"; agentId: string; title: string; instructions?: string }
@@ -58,7 +60,7 @@ export type Action =
   /** Reusable sub-workflow: run another (callable) automation's steps on this record. */
   | { type: "run_subworkflow"; automationId: string };
 const MAX_DEPTH = 3;
-const ACTION_TYPES = ["update_record", "update_linked", "create_record", "add_comment", "ai_generate", "webhook", "branch", "notify", "find_update", "wait", "assign_agent_task", "set_variable", "for_each", "parallel", "run_subworkflow"];
+const ACTION_TYPES = ["update_record", "update_linked", "create_record", "add_comment", "ai_generate", "webhook", "branch", "notify", "find_update", "wait", "request_approval", "assign_agent_task", "set_variable", "for_each", "parallel", "run_subworkflow"];
 const TRIGGER_TYPES = ["record_created", "record_updated", "record_matches", "schedule", "webhook", "form_submitted", "manual"];
 
 export async function listAutomations(ctx: Ctx, baseId: string) {
@@ -101,6 +103,7 @@ async function validate(baseId: string, trigger: Trigger, actions: Action[]) {
       if (a.type === "for_each") { if (!a.linkFieldId) throw invalid("Choose the link field to loop over."); if (depth > 1) throw invalid("Loops can be nested at most two deep."); walk(a.steps, depth + 1); }
       if (a.type === "parallel") { if (!Array.isArray(a.branches) || a.branches.length < 2 || a.branches.length > 4) throw invalid("Parallel steps need 2-4 branches."); for (const b of a.branches) walk(b, depth + 1); }
       if (a.type === "run_subworkflow") { if (!a.automationId) throw invalid("Choose the sub-workflow to run."); subs.push(a.automationId); }
+      if (a.type === "request_approval") { if (depth > 0) throw invalid("Approval steps can't go inside a branch, loop or parallel step."); if (!String(a.message ?? "").trim()) throw invalid("Describe what needs approving."); }
       if (a.type === "wait") { if (depth > 0) throw invalid("Wait steps can't go inside an if/else branch."); if (!(a.amount >= 1 && a.amount <= 365) || !["minutes", "hours", "days"].includes(a.unit)) throw invalid("Wait between 1 and 365 minutes, hours or days."); }
       if (a.type === "branch") { walk(a.then, depth + 1); walk(a.else, depth + 1); }
     }
@@ -284,6 +287,16 @@ async function executeSteps(rc: RunCtx, a: Auto, tableId: string, recordId: stri
     }
     if (!dryRun && ck.done.has(key)) { log.push(`step ${key} already completed — skipped on retry`); continue; }
     if (!dryRun && process.env.NODE_ENV === "test" && __automationTestHooks.failStep?.(key)) throw new Error(`simulated transient failure at step ${key}`);
+    if (act.type === "request_approval") {
+      const rest = steps.slice(idx + 1);
+      const message = String(fill(act.message, snap.text, vars));
+      log.push(`waiting for approval: ${message}`);
+      if (dryRun) continue;
+      const [w] = await db.insert(automationWaits).values({ orgId: a.orgId, automationId: a.id, tableId, recordId, steps: rest as unknown[], depth, runAt: new Date("9999-01-01T00:00:00Z"), status: "awaiting_approval" }).returning();
+      await fileApproval({ orgId: a.orgId, baseId: a.baseId, source: "automation", sourceId: a.id, requestedBy: a.createdBy, kind: "automation_step", payload: { waitId: w.id, recordId, remaining: rest.length }, summary: `${a.name}: ${message}`.slice(0, 500) });
+      ck.done.add(key); await ck.save();
+      return;
+    }
     if (act.type === "wait") {
       const ms = act.amount * (act.unit === "minutes" ? 60_000 : act.unit === "hours" ? 3_600_000 : 86_400_000);
       const rest = steps.slice(idx + 1);

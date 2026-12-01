@@ -13,7 +13,7 @@ import { forbidden, invalid, notFound } from "../errors";
 import { atLeast, baseAccess } from "./access";
 import { addComment, createRecords, deleteRecords, updateRecord } from "./records";
 
-export type ApprovalKind = "create_record" | "update_record" | "add_comment" | "webhook" | "app_action" | "create_field" | "create_table" | "delete_records" | "app_patch" | "app_publish";
+export type ApprovalKind = "create_record" | "update_record" | "add_comment" | "webhook" | "app_action" | "create_field" | "create_table" | "delete_records" | "app_patch" | "app_publish" | "automation_step";
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 let fetcher: Fetcher = safeFetcher;
 /** Test seam (mock-only). */
@@ -47,6 +47,14 @@ export async function decideApproval(ctx: Ctx, id: string, approve: boolean) {
   const [claimed] = await db.update(baseApprovals).set({ status: approve ? "approved" : "rejected", decidedBy: ctx.userId, decidedAt: new Date() }).where(and(eq(baseApprovals.id, id), eq(baseApprovals.status, "pending"))).returning();
   if (!claimed) throw invalid("Someone else just decided this request.");
   await audit(db, ctx, approve ? "approve" : "reject", "base_approvals", id, { meta: { kind: a.kind, source: a.source, summary: a.summary } });
+  // Human approval step inside an automation: approving resumes the paused run; rejecting stops it.
+  if (a.kind === "automation_step") {
+    const { automationWaits } = await import("@/db/schema");
+    const waitId = String((a.payload as { waitId?: string }).waitId ?? "");
+    await db.update(automationWaits).set(approve ? { status: "waiting", runAt: new Date() } : { status: "cancelled", finishedAt: new Date(), error: `Rejected by ${ctx.name}` })
+      .where(and(eq(automationWaits.id, waitId), eq(automationWaits.status, "awaiting_approval")));
+    return { status: approve ? "approved" as const : "rejected" as const, result: { resumed: approve } };
+  }
   if (!approve) return { status: "rejected" as const };
   const p = a.payload as Record<string, unknown>;
   try {

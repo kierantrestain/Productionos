@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Dialog } from "@/components/ui/modal";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Zap, Plus, Trash2, Pencil, History, FlaskConical, GitBranch, Sparkles, Send, MessageSquare, PenLine, Link2, FilePlus2, Clock, Webhook, Check, X, FileInput, Bell, SearchCheck, Hourglass, Bot, Play, Variable, Repeat, Split, Workflow } from "lucide-react";
+import { Zap, Plus, Trash2, Pencil, History, FlaskConical, GitBranch, Sparkles, Send, MessageSquare, PenLine, Link2, FilePlus2, Clock, Webhook, Check, X, FileInput, Bell, SearchCheck, Hourglass, Bot, Play, Variable, Repeat, Split, Workflow, ShieldCheck } from "lucide-react";
 import { isComputed } from "@/lib/platform/fields";
 import { automationRunsAction, decideApprovalAction, deleteAutomationAction, previewAutomationAction, saveAutomationAction, searchLinkAction } from "@/app/platform-actions";
 import type { Action, Trigger } from "@/server/platform/automations";
@@ -36,6 +36,7 @@ const STEPS: Record<Action["type"], [string, React.ReactNode]> = {
   notify: ["Notify people (in-app, email, Slack)", <Bell key="8" size={14} />],
   find_update: ["Find records and update each", <SearchCheck key="9" size={14} />],
   wait: ["Wait, then continue", <Hourglass key="10" size={14} />],
+  request_approval: ["Ask a person to approve, then continue", <ShieldCheck key="16" size={14} />],
   assign_agent_task: ["Assign a task to an AI agent", <Bot key="11" size={14} />],
   set_variable: ["Set a variable (formula)", <Variable key="12" size={14} />],
   for_each: ["For each linked record", <Repeat key="13" size={14} />],
@@ -43,7 +44,7 @@ const STEPS: Record<Action["type"], [string, React.ReactNode]> = {
   run_subworkflow: ["Run a sub-workflow", <Workflow key="15" size={14} />],
 };
 const blank = (t: Action["type"], tableId: string): Action => t === "update_record" ? { type: t, values: {} } : t === "update_linked" ? { type: t, linkFieldId: "", values: {} } : t === "create_record" ? { type: t, tableId, values: {} }
-  : t === "add_comment" ? { type: t, body: "" } : t === "ai_generate" ? { type: t, fieldId: "", prompt: "" } : t === "webhook" ? { type: t, url: "https://" } : t === "notify" ? { type: t, userIds: [], message: "" } : t === "find_update" ? { type: t, tableId, conditions: { conjunction: "and", conditions: [] }, values: {} } : t === "wait" ? { type: t, amount: 1, unit: "days" } : t === "assign_agent_task" ? { type: t, agentId: "", title: "Follow up on {Name}", instructions: "" }
+  : t === "add_comment" ? { type: t, body: "" } : t === "ai_generate" ? { type: t, fieldId: "", prompt: "" } : t === "webhook" ? { type: t, url: "https://" } : t === "notify" ? { type: t, userIds: [], message: "" } : t === "find_update" ? { type: t, tableId, conditions: { conjunction: "and", conditions: [] }, values: {} } : t === "wait" ? { type: t, amount: 1, unit: "days" } : t === "request_approval" ? { type: t, message: "Approve {Name}?" } : t === "assign_agent_task" ? { type: t, agentId: "", title: "Follow up on {Name}", instructions: "" }
   : t === "set_variable" ? { type: t, name: "total", formula: "" } : t === "for_each" ? { type: t, linkFieldId: "", steps: [] } : t === "parallel" ? { type: t, branches: [[], []] } : t === "run_subworkflow" ? { type: t, automationId: "" } : { type: "branch", conditions: { conjunction: "and", conditions: [] }, then: [], else: [] };
 
 function summary(a: Action[], tableName: (id: string) => string): string {
@@ -169,7 +170,8 @@ function AutomationDialog({ meta, initial, onClose, onSaved }: { meta: AMeta; in
         </div>}
         {a.trigger.type === "webhook" && <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 6 }}>After saving you get a secret URL. POST a JSON object whose keys are field names; a record is created and the steps run on it.</p>}
         {a.trigger.type === "record_updated" && <><label style={lbl}>Only when these fields change (optional)</label>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{tf.filter((f) => !isComputed(f.type)).map((f) => { const on = a.trigger.watchFieldIds?.includes(f.id); return <button key={f.id} type="button" className={`chip ${on ? "blue" : ""}`} style={{ border: 0, cursor: "pointer" }} onClick={() => setT({ watchFieldIds: on ? a.trigger.watchFieldIds!.filter((x) => x !== f.id) : [...(a.trigger.watchFieldIds ?? []), f.id] })}>{f.name}</button>; })}</div></>}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{tf.filter((f) => !isComputed(f.type)).map((f) => { const on = a.trigger.watchFieldIds?.includes(f.id); return <button key={f.id} type="button" className={`chip ${on ? "blue" : ""}`} style={{ border: 0, cursor: "pointer" }} onClick={() => setT({ watchFieldIds: on ? a.trigger.watchFieldIds!.filter((x) => x !== f.id) : [...(a.trigger.watchFieldIds ?? []), f.id] })}>{f.type === "link" ? "↔ " : ""}{f.name}</button>; })}</div>
+          <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 4 }}>Choose a ↔ link field to run when a relationship changes (a record is linked or unlinked).</p></>}
         {a.trigger.type !== "webhook" && <>
           <label style={lbl}>Only for records where {a.trigger.type === "record_matches" ? "" : "(optional)"}</label>
           {tf.length > 0 && <ConditionList fields={tf} conds={a.trigger.conditions?.conditions ?? []} onChange={(c) => setT({ conditions: { conjunction: a.trigger.conditions?.conjunction ?? "and", conditions: c } })} />}
@@ -221,7 +223,7 @@ function StepList({ meta, triggerTable, steps, onChange, fieldsOf, depth }: { me
         <fieldset key={i} style={{ border: "1px solid var(--color-border)", borderRadius: 8, padding: 12, marginTop: 12 }}>
           <legend style={{ fontWeight: 600, padding: "0 6px", display: "flex", gap: 6, alignItems: "center" }}>{STEPS[act.type][1]}Step {i + 1}</legend>
           <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-            <select aria-label="Step type" style={inp} value={act.type} onChange={(e) => set(i, blank(e.target.value as Action["type"], meta.tables[0].id))}>{Object.entries(STEPS).filter(([k]) => (k !== "branch" || depth < 2) && (k !== "wait" || depth === 0)).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
+            <select aria-label="Step type" style={inp} value={act.type} onChange={(e) => set(i, blank(e.target.value as Action["type"], meta.tables[0].id))}>{Object.entries(STEPS).filter(([k]) => (k !== "branch" || depth < 2) && ((k !== "wait" && k !== "request_approval") || depth === 0)).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
             <button type="button" className="p-tbtn" aria-label="Move up" disabled={i === 0} onClick={() => { const n = [...steps]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; onChange(n); }}>↑</button>
             <button type="button" className="p-tbtn" aria-label="Remove step" onClick={() => onChange(steps.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
           </div>
@@ -264,6 +266,10 @@ function StepList({ meta, triggerTable, steps, onChange, fieldsOf, depth }: { me
             <input aria-label="Task title" style={{ ...inp, marginTop: 6 }} value={act.title} onChange={(e) => set(i, { ...act, title: e.target.value })} placeholder="Task title ({Field} copies values)" />
             <textarea aria-label="Task instructions" style={{ ...inp, height: 70, marginTop: 6, padding: 8 }} value={act.instructions ?? ""} onChange={(e) => set(i, { ...act, instructions: e.target.value })} placeholder="What should the agent do?" />
             <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 4 }}>The agent works in the background as the automation&apos;s owner, capped by the agent&apos;s permission ceiling. Anything it wants to change is filed for approval.</p>
+          </>}
+          {act.type === "request_approval" && <>
+            <input aria-label="What needs approving" style={inp} value={act.message} onChange={(e) => set(i, { ...act, message: e.target.value })} placeholder="Approve purchase order {PO number} for {Total}?" />
+            <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 4 }}>The run pauses and a request appears in Approvals and My work. Approving continues with the next steps for the same record; rejecting stops the run. Only people (never tokens or agents) can decide.</p>
           </>}
           {act.type === "wait" && <>
             <div style={{ display: "flex", gap: 8 }}>
