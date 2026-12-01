@@ -85,3 +85,9 @@ export async function restoreFieldAction(fieldId: string) {
 export async function deletedFieldsAction(tableId: string) {
   return toResult(async () => R.deletedFields(await requireContext(), tableId));
 }
+export async function adviseBaseAction(baseId: string) {
+  return toResult(async () => { const { adviseBase } = await import("@/server/apps/advisor"); return adviseBase(await requireContext(), baseId); });
+}
+export async function applySuggestionAction(baseId: string, id: string) {
+  return toResult(async () => { const { applySuggestion } = await import("@/server/apps/advisor"); const r = await applySuggestion(await requireContext(), baseId, id); done(); return r; });
+}

@@ -8,8 +8,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/modal";
-import { GitBranch, Link2, Plus, Table2, Zap } from "lucide-react";
-import { createJunctionAction, createRelationshipAction } from "@/app/relations-actions";
+import { GitBranch, Lightbulb, Link2, Plus, Table2, Zap } from "lucide-react";
+import { adviseBaseAction, applySuggestionAction, createJunctionAction, createRelationshipAction } from "@/app/relations-actions";
+import type { Suggestion } from "@/server/apps/advisor";
 import { createTableAction } from "@/app/platform-actions";
 import type { relationshipGraph } from "@/server/platform/relations";
 
@@ -29,6 +30,7 @@ export function RelationshipDesigner({ baseId, graph, canEdit }: { baseId: strin
   const save = (p: Pos) => { setPos(p); try { localStorage.setItem(key, JSON.stringify(p)); } catch { /* private mode */ } };
   const drag = useRef<{ id: string; dx: number; dy: number } | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
+  const [advice, setAdvice] = useState<Suggestion[] | null>(null); const [adviceMsg, setAdviceMsg] = useState("");
   const [dlg, setDlg] = useState<null | { kind: "link"; from?: string; to?: string } | { kind: "table" } | { kind: "junction" }>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const maxX = Math.max(900, ...graph.tables.map((t) => (pos[t.id]?.x ?? 0) + W + 40));
@@ -56,6 +58,7 @@ export function RelationshipDesigner({ baseId, graph, canEdit }: { baseId: strin
           <button type="button" className="p-tbtn" onClick={() => setDlg({ kind: "junction" })}><GitBranch size={14} />Junction table</button>
         </>}
         <button type="button" className="p-tbtn" onClick={() => save(defaults)}>Tidy layout</button>
+        <button type="button" className={`p-tbtn ${advice ? "on-blue" : ""}`} onClick={async () => { if (advice) { setAdvice(null); return; } const r = await adviseBaseAction(baseId); setAdvice(r.ok ? r.data : []); }}><Lightbulb size={14} />Suggestions</button>
       </div>
       <div className="rd-canvas" role="region" aria-label="Relationship diagram">
         <svg ref={svgRef} width={maxX} height={maxY}
@@ -112,6 +115,20 @@ export function RelationshipDesigner({ baseId, graph, canEdit }: { baseId: strin
           {graph.automations.some((a) => a.tableId === focus) && <><h4><Zap size={13} /> Automations</h4><ul>{graph.automations.filter((a) => a.tableId === focus).map((a) => <li key={a.id}>{a.name}</li>)}</ul></>}
           {canEdit && <button type="button" className="p-tbtn on-blue" onClick={() => setDlg({ kind: "link", from: focus })}><Plus size={13} />Connect {t.name} to…</button>}
         </aside>); })()}
+      {advice && (
+        <aside className="rd-side" aria-label="Suggestions" style={{ left: 12, right: "auto", width: 380 }}>
+          <h3>Suggestions</h3>
+          {!advice.length && <p className="fd-note">Nothing to improve right now.</p>}
+          {adviceMsg && <p role="status" className="fd-note">{adviceMsg}</p>}
+          <ul>{advice.map((s) => (
+            <li key={s.id} style={{ borderTop: "1px solid var(--color-border)", paddingTop: 6 }}>
+              <span className={`chip ${s.severity === "high" ? "red" : s.severity === "medium" ? "yellow" : "gray"}`}>{s.severity}</span> <strong>{s.title}</strong>
+              <div className="fd-note">{s.detail}</div>
+              {s.evidence.length > 0 && <div className="fd-note">e.g. {s.evidence.join(", ")}</div>}
+              {s.fix && canEdit && <button type="button" className="p-tbtn" style={{ marginTop: 4 }} onClick={async () => { const r = await applySuggestionAction(baseId, s.id); setAdviceMsg(r.ok ? r.data.message : r.error); const n = await adviseBaseAction(baseId); if (n.ok) setAdvice(n.data); router.refresh(); }}>Fix it</button>}
+            </li>))}</ul>
+        </aside>
+      )}
       {dlg?.kind === "link" && <ConnectDialog graph={graph} from={dlg.from} onClose={() => setDlg(null)} onDone={() => { setDlg(null); router.refresh(); }} />}
       {dlg?.kind === "junction" && <JunctionDialog graph={graph} onClose={() => setDlg(null)} onDone={() => { setDlg(null); router.refresh(); }} />}
       {dlg?.kind === "table" && <TableDialog baseId={baseId} onClose={() => setDlg(null)} onDone={() => { setDlg(null); router.refresh(); }} />}
