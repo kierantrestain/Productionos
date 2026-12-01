@@ -162,6 +162,13 @@
       "when": 1795400600000,
       "tag": "0022_app_packages",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795400700000,
+      "tag": "0023_agent_workforce",
+      "breakpoints": true
     }
   ]
 }

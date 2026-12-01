@@ -541,8 +541,17 @@ export const baseAgents = pgTable("base_agents", {
   instructions: text("instructions").notNull().default(""),
   tableIds: jsonb("table_ids").$type<string[]>().notNull().default([]),
   canPropose: boolean("can_propose").notNull().default(true),
-  /** "claude" (workspace AI key) or "chatgpt" (the chatting person's own ChatGPT plan via Sign in with ChatGPT). */
+  /** Preferred AI provider: "chatgpt" (person's plan), "private", "claude" (Claude API where enabled) — routed by the AI router. */
   provider: text("provider").notNull().default("claude"),
+  // ── Workforce ──
+  department: text("department"),
+  objective: text("objective"),
+  /** Delegated permission ceiling for background tasks (never above the delegating person's live role). */
+  maxRole: text("max_role").notNull().default("editor"),
+  /** Agents this agent may hand work to (one level deep; no cycles). */
+  handoffTo: jsonb("handoff_to").$type<string[]>().notNull().default([]),
+  /** Max model steps per day for background work (null = organisation budget only). */
+  dailyStepBudget: integer("daily_step_budget"),
 });
 
 export const agentThreads = pgTable("agent_threads", {
@@ -768,3 +777,81 @@ export const orgTemplates = pgTable("org_templates", {
   createdAt: ts("created_at").notNull().defaultNow(),
   archivedAt: ts("archived_at"),
 }, (t) => [uniqueIndex("org_templates_key_version").on(t.orgId, t.key, t.version)]);
+
+/** Persistent agent tasks: manual, scheduled or event-triggered; leased, checkpointed, cancellable. */
+export const agentTasks = pgTable("agent_tasks", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  baseId: uuid("base_id").notNull(),
+  agentId: uuid("agent_id").notNull().references(() => baseAgents.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  instructions: text("instructions").notNull().default(""),
+  status: text("status").notNull().default("queued"), // queued | running | done | failed | cancelled | paused
+  trigger: text("trigger").notNull().default("manual"), // manual | schedule | event | handoff
+  priority: integer("priority").notNull().default(0),
+  /** The person the task acts for: runs as their LIVE identity, capped by the agent's ceiling. */
+  runAs: uuid("run_as").notNull(),
+  parentTaskId: uuid("parent_task_id"),
+  dependsOn: jsonb("depends_on").$type<string[]>().notNull().default([]),
+  depth: integer("depth").notNull().default(0),
+  dueAt: ts("due_at").notNull().defaultNow(),
+  leaseUntil: ts("lease_until"),
+  attempts: integer("attempts").notNull().default(0),
+  threadId: uuid("thread_id"),
+  stepsUsed: integer("steps_used").notNull().default(0),
+  cancelRequested: boolean("cancel_requested").notNull().default(false),
+  result: text("result"),
+  evidence: jsonb("evidence").$type<{ approvals: string[]; handoffs: string[]; knowledgeVersion?: number }>().notNull().default({ approvals: [], handoffs: [] }),
+  outcome: text("outcome"), // accepted | rejected (human review of the result)
+  error: text("error"),
+  dedupeKey: text("dedupe_key").unique(),
+  createdBy: uuid("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  startedAt: ts("started_at"),
+  finishedAt: ts("finished_at"),
+}, (t) => [index("agent_tasks_due").on(t.status, t.dueAt), index("agent_tasks_agent").on(t.agentId, t.createdAt)]);
+
+/** Recurring work for an agent (local time, DST-aware, once per period). */
+export const agentSchedules = pgTable("agent_schedules", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  agentId: uuid("agent_id").notNull().references(() => baseAgents.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  instructions: text("instructions").notNull().default(""),
+  schedule: jsonb("schedule").$type<{ every: "hour" | "day" | "week"; hour?: number; weekday?: number; tz?: string }>().notNull(),
+  runAs: uuid("run_as").notNull(),
+  isEnabled: boolean("is_enabled").notNull().default(true),
+  lastPeriod: text("last_period"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/**
+ * Organisational knowledge and bounded learning. Facts and corrections come from people; strategies may be
+ * proposed from successful tasks but only become active when a creator approves them. Versioned: edits create
+ * a new row; regressions deactivate the newest entries automatically. Agents can never change their own
+ * permissions through knowledge.
+ */
+export const agentKnowledge = pgTable("agent_knowledge", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  agentId: uuid("agent_id"), // null = shared with every agent in the organisation
+  kind: text("kind").notNull(), // fact | correction | strategy | defect
+  content: text("content").notNull(),
+  status: text("status").notNull().default("active"), // proposed | active | retired
+  version: integer("version").notNull().default(1),
+  sourceTaskId: uuid("source_task_id"),
+  createdBy: uuid("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  retiredAt: ts("retired_at"),
+}, (t) => [index("agent_knowledge_agent").on(t.orgId, t.agentId, t.status)]);
+
+/** Workspace-level assistant conversations (across every base the person can access). */
+export const workspaceAssistantMessages = pgTable("workspace_assistant_messages", {
+  id: id(),
+  orgId: uuid("org_id").notNull().references(() => organisations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull(),
+  threadId: uuid("thread_id").notNull(),
+  role: text("role").notNull(),
+  content: jsonb("content").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [index("workspace_assistant_thread").on(t.threadId, t.createdAt)]);

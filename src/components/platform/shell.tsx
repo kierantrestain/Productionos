@@ -3,7 +3,7 @@ import { usePathname } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { Avatar } from "@astryxdesign/core/Avatar";
-import { AppWindow, Home, Inbox, LayoutTemplate, LogOut, ScrollText, Search, Settings, ShieldCheck, Users } from "lucide-react";
+import { AppWindow, Bot, Home, Inbox, LayoutTemplate, LogOut, ScrollText, Search, Settings, ShieldCheck, Users } from "lucide-react";
 import { CommandPalette, openCommandPalette } from "@/components/hub/command-palette";
 import { useAttentionCount } from "@/components/hub/rail";
 import { BaseIcon } from "./icons";
@@ -37,6 +37,7 @@ export function PlatformShell({ user, org, orgs, bases = [], apps = [], children
               <SideNavItem label="My work" href="/my-work" icon={Inbox} isSelected={path.startsWith("/my-work")} endContent={attention ? <span className="ws-count" aria-label={`${attention} need attention`}>{attention}</span> : undefined} />
               <SideNavItem label="Search" icon={Search} onClick={() => openCommandPalette()} endContent={<kbd className="ws-kbd">⌘K</kbd>} />
               <SideNavItem label="Templates" href="/templates" icon={LayoutTemplate} isSelected={path === "/templates"} />
+              <SideNavItem label="AI workforce" href="/workforce" icon={Bot} isSelected={path.startsWith("/workforce")} />
             </SideNavSection>
             {bases.length > 0 && <SideNavSection title="Bases">
               {bases.slice(0, 12).map((b) => <SideNavItem key={b.id} label={b.name} href={`/base/${b.id}`} icon={() => <span className="ws-dot" style={{ background: HEAD_BG[b.color] ?? HEAD_BG.blue }}><BaseIcon name={b.icon} size={11} /></span>} />)}

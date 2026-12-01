@@ -44,9 +44,11 @@ export type Action =
   | { type: "find_update"; tableId: string; conditions: NonNullable<ViewConfig["filters"]>; values: Record<string, unknown> }
   /** Pause: the remaining steps run later for the same record (top level only). */
   | { type: "wait"; amount: number; unit: "minutes" | "hours" | "days" }
-  | { type: "branch"; conditions: NonNullable<ViewConfig["filters"]>; then: Action[]; else: Action[] };
+  | { type: "branch"; conditions: NonNullable<ViewConfig["filters"]>; then: Action[]; else: Action[] }
+  /** Event-triggered agent work: queue a task for an AI agent (runs in the background, proposals need approval). */
+  | { type: "assign_agent_task"; agentId: string; title: string; instructions?: string };
 const MAX_DEPTH = 3;
-const ACTION_TYPES = ["update_record", "update_linked", "create_record", "add_comment", "ai_generate", "webhook", "branch", "notify", "find_update", "wait"];
+const ACTION_TYPES = ["update_record", "update_linked", "create_record", "add_comment", "ai_generate", "webhook", "branch", "notify", "find_update", "wait", "assign_agent_task"];
 const TRIGGER_TYPES = ["record_created", "record_updated", "record_matches", "schedule", "webhook", "form_submitted"];
 
 export async function listAutomations(ctx: Ctx, baseId: string) {
@@ -80,6 +82,7 @@ async function validate(baseId: string, trigger: Trigger, actions: Action[]) {
       if (a.type === "webhook" && !/^https:\/\//.test(a.url ?? "")) throw invalid("Webhook URLs must start with https://");
       if (a.type === "notify") { if (!a.message?.trim()) throw invalid("Notification steps need a message."); if (!(a.userIds?.length || a.userFieldId)) throw invalid("Choose who to notify."); if ((a.userIds?.length ?? 0) > 50) throw invalid("Notify at most 50 people per step."); notifyIds.push(...(a.userIds ?? [])); }
       if (a.type === "find_update") { if (!ids.has(a.tableId)) throw invalid("Find steps must search a table of this base."); if (!Object.keys(a.values ?? {}).length) throw invalid("Choose what to update on the found records."); }
+      if (a.type === "assign_agent_task" && (!a.agentId || !a.title?.trim())) throw invalid("Choose an agent and give the task a title.");
       if (a.type === "wait") { if (depth > 0) throw invalid("Wait steps can't go inside an if/else branch."); if (!(a.amount >= 1 && a.amount <= 365) || !["minutes", "hours", "days"].includes(a.unit)) throw invalid("Wait between 1 and 365 minutes, hours or days."); }
       if (a.type === "branch") { walk(a.then, depth + 1); walk(a.else, depth + 1); }
     }
@@ -193,7 +196,7 @@ export async function automationIdentity(a: Pick<Auto, "createdBy" | "orgId" | "
 /** TEST-ONLY fault injection (ignored outside NODE_ENV=test): return true to make a step fail transiently. */
 export const __automationTestHooks: { failStep: null | ((stepKey: string) => boolean) } = { failStep: null };
 
-type Checkpoint = { done: Set<string>; save: () => Promise<void> };
+type Checkpoint = { done: Set<string>; save: () => Promise<void>; runKey?: string };
 const noCheckpoint = (): Checkpoint => ({ done: new Set(), save: async () => {} });
 
 /** Run (or, with dryRun, describe) the steps for one record. Returns a human-readable step log. */
@@ -290,6 +293,14 @@ async function executeSteps(rc: RunCtx, a: Auto, tableId: string, recordId: stri
       const vals = resolved(act.values);
       log.push(`find ${found.rows.length} record(s)${found.rows.length > 200 ? " (first 200)" : ""} and update each: ${Object.keys(vals).length} field(s)`);
       if (!dryRun) for (const r of targets) await updateRecord(ctx, r.id, vals, { automationDepth: depth + 1 });
+    } else if (act.type === "assign_agent_task") {
+      const title = String(fill(act.title, snap.text)).slice(0, 200);
+      log.push(`assign agent task “${title}”`);
+      if (!dryRun) {
+        const { createTask } = await import("../agents/workforce");
+        const task = await createTask(ctx, { agentId: act.agentId, title, instructions: `${String(fill(act.instructions ?? "", snap.text))}\n\nTriggered by automation “${a.name}” on record ${recordId}.`.trim(), trigger: "event", dedupeKey: `auto-task:${ck.runKey ?? a.id}:${recordId}:${key}` });
+        log.push(`  → task ${task.id}`);
+      }
     } else if (act.type === "webhook") {
       const body = { automation: a.name, recordId, fields: snap.text };
       log.push(`outbound POST to ${act.url} — queued for a creator's approval`);
@@ -318,7 +329,7 @@ export type RunOutcome = { id: string; status: "succeeded" | "skipped" | "blocke
 async function runOne(a: Auto, key: string, tableId: string, recordId: string, depth: number): Promise<RunOutcome> {
   const claim = await claimRun(a, key);
   if (!claim) return { id: a.id, status: "duplicate" };
-  const ck: Checkpoint = { done: new Set(claim.checkpoint), save: async () => { await db.update(workflowRuns).set({ result: sql`coalesce(${workflowRuns.result}, '{}'::jsonb) || ${JSON.stringify({ checkpoint: [...ck.done] })}::jsonb` }).where(eq(workflowRuns.idempotencyKey, key)); } };
+  const ck: Checkpoint = { runKey: key, done: new Set(claim.checkpoint), save: async () => { await db.update(workflowRuns).set({ result: sql`coalesce(${workflowRuns.result}, '{}'::jsonb) || ${JSON.stringify({ checkpoint: [...ck.done] })}::jsonb` }).where(eq(workflowRuns.idempotencyKey, key)); } };
   const finish = async (status: RunOutcome["status"], result: Record<string, unknown>, err?: string, retryable = false): Promise<RunOutcome> => {
     await db.update(workflowRuns).set({ status, result: { ...result, checkpoint: [...ck.done], retryable }, lastError: err ?? null, finishedAt: new Date() }).where(eq(workflowRuns.idempotencyKey, key));
     await db.update(baseAutomations).set({ lastRunAt: new Date(), runCount: sql`${baseAutomations.runCount} + ${status === "succeeded" ? 1 : 0}`, failCount: sql`${baseAutomations.failCount} + ${status === "failed" || status === "blocked" ? 1 : 0}` }).where(eq(baseAutomations.id, a.id));

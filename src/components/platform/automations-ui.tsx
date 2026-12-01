@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Dialog } from "@/components/ui/modal";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Zap, Plus, Trash2, Pencil, History, FlaskConical, GitBranch, Sparkles, Send, MessageSquare, PenLine, Link2, FilePlus2, Clock, Webhook, Check, X, FileInput, Bell, SearchCheck, Hourglass } from "lucide-react";
+import { Zap, Plus, Trash2, Pencil, History, FlaskConical, GitBranch, Sparkles, Send, MessageSquare, PenLine, Link2, FilePlus2, Clock, Webhook, Check, X, FileInput, Bell, SearchCheck, Hourglass , Bot } from "lucide-react";
 import { isComputed } from "@/lib/platform/fields";
 import { automationRunsAction, decideApprovalAction, deleteAutomationAction, previewAutomationAction, saveAutomationAction, searchLinkAction } from "@/app/platform-actions";
 import type { Action, Trigger } from "@/server/platform/automations";
@@ -14,7 +14,7 @@ import { ConditionList } from "./toolbar";
 import type { ClientField } from "./types";
 import { confirmDialog } from "@/components/ui/dialogs";
 
-type AMeta = BaseMeta & { members?: { id: string; name: string }[] };
+type AMeta = BaseMeta & { members?: { id: string; name: string }[]; agents?: { id: string; name: string }[] };
 type Auto = { id: string; name: string; isEnabled: boolean; trigger: Trigger; actions: Action[]; lastRunAt: string | null; runCount: number; failCount: number; webhookToken: string | null };
 export type ApprovalRow = { id: string; kind: string; summary: string; status: string; source: string; createdAt: string; result: Record<string, unknown> | null };
 const inp: React.CSSProperties = { width: "100%", height: 34, border: "1px solid var(--color-border)", borderRadius: 6, background: "var(--color-background-surface)", color: "var(--color-text-primary)", font: "inherit", padding: "0 8px" };
@@ -35,9 +35,10 @@ const STEPS: Record<Action["type"], [string, React.ReactNode]> = {
   notify: ["Notify people (in-app, email, Slack)", <Bell key="8" size={14} />],
   find_update: ["Find records and update each", <SearchCheck key="9" size={14} />],
   wait: ["Wait, then continue", <Hourglass key="10" size={14} />],
+  assign_agent_task: ["Assign a task to an AI agent", <Bot key="11" size={14} />],
 };
 const blank = (t: Action["type"], tableId: string): Action => t === "update_record" ? { type: t, values: {} } : t === "update_linked" ? { type: t, linkFieldId: "", values: {} } : t === "create_record" ? { type: t, tableId, values: {} }
-  : t === "add_comment" ? { type: t, body: "" } : t === "ai_generate" ? { type: t, fieldId: "", prompt: "" } : t === "webhook" ? { type: t, url: "https://" } : t === "notify" ? { type: t, userIds: [], message: "" } : t === "find_update" ? { type: t, tableId, conditions: { conjunction: "and", conditions: [] }, values: {} } : t === "wait" ? { type: t, amount: 1, unit: "days" } : { type: "branch", conditions: { conjunction: "and", conditions: [] }, then: [], else: [] };
+  : t === "add_comment" ? { type: t, body: "" } : t === "ai_generate" ? { type: t, fieldId: "", prompt: "" } : t === "webhook" ? { type: t, url: "https://" } : t === "notify" ? { type: t, userIds: [], message: "" } : t === "find_update" ? { type: t, tableId, conditions: { conjunction: "and", conditions: [] }, values: {} } : t === "wait" ? { type: t, amount: 1, unit: "days" } : t === "assign_agent_task" ? { type: t, agentId: "", title: "Follow up on {Name}", instructions: "" } : { type: "branch", conditions: { conjunction: "and", conditions: [] }, then: [], else: [] };
 
 function summary(a: Action[], tableName: (id: string) => string): string {
   return a.map((x) => x.type === "branch" ? `if… (${x.then.length}/${x.else.length} steps)` : x.type === "create_record" ? `create in ${tableName(x.tableId)}` : x.type === "notify" ? `notify ${x.userIds.length + (x.userFieldId ? 1 : 0)} recipient(s)${x.email ? " + email" : ""}${x.slack ? " + Slack" : ""}` : x.type === "wait" ? `wait ${x.amount} ${x.unit}` : x.type === "find_update" ? `update matching in ${tableName(x.tableId)}` : STEPS[x.type][0].toLowerCase()).join(" → ");
@@ -251,6 +252,12 @@ function StepList({ meta, triggerTable, steps, onChange, fieldsOf, depth }: { me
             <div style={{ fontSize: 12, fontWeight: 600, color: "var(--color-text-secondary)", marginTop: 8 }}>Then set on each found record ({"{Field}"} copies from the trigger record)</div>
             <ValueRows tid={act.tableId} values={act.values} onValues={(v) => set(i, { ...act, values: v })} />
             <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 4 }}>Updates up to 200 records per run. With no conditions, every record in the table is updated.</p>
+          </>}
+          {act.type === "assign_agent_task" && <>
+            <select aria-label="Agent" style={inp} value={act.agentId} onChange={(e) => set(i, { ...act, agentId: e.target.value })}><option value="">Choose an agent</option>{(meta.agents ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>
+            <input aria-label="Task title" style={{ ...inp, marginTop: 6 }} value={act.title} onChange={(e) => set(i, { ...act, title: e.target.value })} placeholder="Task title ({Field} copies values)" />
+            <textarea aria-label="Task instructions" style={{ ...inp, height: 70, marginTop: 6, padding: 8 }} value={act.instructions ?? ""} onChange={(e) => set(i, { ...act, instructions: e.target.value })} placeholder="What should the agent do?" />
+            <p style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 4 }}>The agent works in the background as the automation&apos;s owner, capped by the agent&apos;s permission ceiling. Anything it wants to change is filed for approval.</p>
           </>}
           {act.type === "wait" && <>
             <div style={{ display: "flex", gap: 8 }}>

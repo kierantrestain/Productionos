@@ -259,7 +259,21 @@ function systemPrompt(agent: typeof baseAgents.$inferSelect, tables: { name: str
 }
 
 /** Send a user message and run the agent loop. Returns the thread id. */
-export async function sendAgentMessage(ctx: Ctx, agentId: string, threadId: string | null, text: string, opts: { provider?: string } = {}) {
+export type LoopHooks = {
+  provider?: string;
+  /** Extra tools (e.g. handoffs for background tasks) and their handler; return null if not handled. */
+  extraTools?: AiTool[]; extraRunTool?: (name: string, input: Record<string, unknown>) => Promise<string | null>;
+  /** Checked before every model call: true stops the loop (cancellation). */
+  shouldStop?: () => Promise<boolean>;
+  /** Appended to the system prompt (persistent knowledge, task brief). */
+  systemSuffix?: string;
+  maxSteps?: number;
+  /** Called after each completed model step (checkpointing). */
+  onStep?: (step: number) => Promise<void>;
+  /** Background tasks write to their own thread owned by the delegating person. */
+  allowThreadOf?: string;
+};
+export async function sendAgentMessage(ctx: Ctx, agentId: string, threadId: string | null, text: string, opts: LoopHooks = {}) {
   const { agent, role, tables } = await agentContext(ctx, agentId);
   const body = text.trim();
   if (!body || body.length > 8000) throw invalid("Messages must be 1–8,000 characters.");
@@ -277,25 +291,33 @@ export async function sendAgentMessage(ctx: Ctx, agentId: string, threadId: stri
   const save = async (m: Msg) => { messages.push(m); await db.insert(agentMessages).values({ orgId: ctx.orgId, threadId: tid!, role: m.role, content: m.content as unknown }); };
   await save({ role: "user", content: [{ type: "text", text: body }] });
   const apps = composioConfigured();
-  const tools = toolDefs(agent.canPropose, apps);
+  const tools = [...toolDefs(agent.canPropose, apps), ...(opts.extraTools ?? [])];
   const tc: ToolCtx = { ctx, role, agent, tables, threadId: tid };
-  const system = systemPrompt(agent, tables, ctx, apps);
-  for (let step = 0; step < MAX_STEPS; step++) {
+  const system = systemPrompt(agent, tables, ctx, apps) + (opts.systemSuffix ? `\n\n${opts.systemSuffix}` : "");
+  let stopped = false;
+  for (let step = 0; step < (opts.maxSteps ?? MAX_STEPS); step++) {
+    if (opts.shouldStop && await opts.shouldStop()) { stopped = true; break; }
     const res = await complete(ctx, { purpose: agent.role === ASSISTANT_ROLE ? "assistant" : "agent", maxTokens: 16000, system, tools, messages: messages.map(toNeutral) }, { prefer: preferFor(opts.provider ?? agent.provider) });
     await save({ role: "assistant", content: toStored(res.content.length ? res.content : [{ type: "text", text: "(No reply.)" }]) });
+    await opts.onStep?.(step); // every model call counts toward budgets and extends the task lease
     if (res.stopReason === "refusal") break;
     if (res.stopReason === "pause") continue;
     const uses = res.content.filter((b): b is Extract<AiBlock, { type: "tool_use" }> => b.type === "tool_use");
     if (res.stopReason !== "tool_use" || !uses.length) break;
     const results: AiBlock[] = [];
     for (const u of uses) {
-      try { results.push({ type: "tool_result", toolUseId: u.id, content: await runTool(tc, u.name, (u.input ?? {}) as Record<string, unknown>) }); }
-      catch (e) { results.push({ type: "tool_result", toolUseId: u.id, content: String((e as Error).message ?? e).slice(0, 1000), isError: true }); }
+      try {
+        const input = (u.input ?? {}) as Record<string, unknown>;
+        const extra = opts.extraRunTool ? await opts.extraRunTool(u.name, input) : null;
+        results.push({ type: "tool_result", toolUseId: u.id, content: extra ?? await runTool(tc, u.name, input) });
+      } catch (e) { results.push({ type: "tool_result", toolUseId: u.id, content: String((e as Error).message ?? e).slice(0, 1000), isError: true }); }
     }
     await save({ role: "user", content: toStored(results) });
   }
   await db.update(agentThreads).set({ updatedAt: new Date() }).where(eq(agentThreads.id, tid));
-  return { threadId: tid };
+  const last = [...messages].reverse().find((m) => m.role === "assistant");
+  const reply = typeof last?.content === "string" ? last.content : (last?.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n").trim();
+  return { threadId: tid, stopped, reply };
 }
 
 

@@ -16,12 +16,15 @@ async function handle(req: Request) {
   const scheduled = await runScheduledAutomations().catch((e) => ({ error: String(e) }));
   const { runDueWaits } = await import("@/server/platform/automations");
   const waits = await runDueWaits().catch((e) => ({ error: String(e) }));
+  const W = await import("@/server/agents/workforce");
+  const agentSchedules = await W.enqueueScheduledAgentTasks().catch((e) => ({ error: String(e) }));
+  const agents = await W.runAgentTasks({ limit: 3 }).catch((e) => ({ error: String(e) }));
   const { recoverStaleRuns } = await import("@/server/apps/architect");
   const architect = await recoverStaleRuns().catch((e) => ({ error: String(e) }));
   const after = await drainOutbox({ budgetMs: 8_000 });
-  const failed = [syncs, scheduled, waits, architect].some((x) => x && typeof x === "object" && "error" in x);
+  const failed = [syncs, scheduled, waits, architect, agentSchedules, agents].some((x) => x && typeof x === "object" && "error" in x);
   // A job that errored is reported as an error, never as a healthy run.
-  return NextResponse.json({ ok: !failed, stats, syncs, scheduled, waits, architect, after }, { status: failed ? 500 : 200 });
+  return NextResponse.json({ ok: !failed, stats, syncs, scheduled, waits, architect, agentSchedules, agents, after }, { status: failed ? 500 : 200 });
 }
 export const GET = handle;
 export const POST = handle;
