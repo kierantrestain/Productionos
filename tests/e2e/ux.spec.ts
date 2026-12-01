@@ -207,24 +207,28 @@ test.describe.serial("usability", () => {
     await page.goto(`/base/${baseId}`);
     await page.waitForURL(/\/base\/[^/]+\/[^/]+\/[^/?]+/);
     await page.getByRole("button", { name: "Form", exact: true }).first().click(); // create a form view
-    const side = page.getByRole("complementary", { name: "Form builder" });
-    await expect(side).toBeVisible();
-    const qs = side.locator(".fb-list > li");
+    await expect(page.getByRole("tablist", { name: "Form designer" })).toBeVisible();
+    const qs = page.locator(".fd-items > li:not(.fd-drop)");
     await expect(qs.nth(1)).toBeVisible();
-    const second = (await qs.nth(1).locator(".fb-name").innerText()).replace("*", "").trim();
-    const firstLabel = (await qs.nth(0).locator(".fb-name").innerText()).replace("*", "").trim();
-    await qs.nth(1).locator(".fb-name").click();
-    await qs.nth(1).getByLabel("Condition question").selectOption({ label: firstLabel });
-    const form = page.locator(".form-card");
+    const second = (await qs.nth(1).locator(".fd-name").innerText()).replace("*", "").trim();
+    await page.getByRole("button", { name: "Preview" }).click();
+    const form = page.getByRole("region", { name: "Live preview" });
+    await expect(form.getByText(second, { exact: true })).toBeVisible();
+    // Logic: show the second question only when the first is answered (the default new condition).
+    await qs.nth(1).locator(".fd-item").click();
+    const insp = page.getByRole("complementary", { name: "Inspector" });
+    await insp.getByRole("button", { name: "Add a condition" }).click();
     await expect(form.getByText(second, { exact: true })).toHaveCount(0); // hidden until the first is answered
     await form.locator("[id^=ff-]").first().fill("Something");
     await expect(form.getByText(second, { exact: true })).toBeVisible();
-    await qs.nth(1).getByLabel("Start a new page here").check();
+    // Pages.
+    await insp.getByLabel("Start a new page here").check();
     await expect(form.getByText(/Page 1 of 2/)).toBeVisible();
-    await side.getByRole("tab", { name: "Settings" }).click();
-    await side.getByLabel("Close the form now").check();
+    // Settings: closing.
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await page.getByLabel("Close the form now").check();
     await expect(page.getByText("This form is closed.")).toBeVisible();
-    await side.getByLabel("Close the form now").uncheck();
+    await page.getByLabel("Close the form now").uncheck();
   });
 
   test("Connected apps: catalogue with logos, search, ChatGPT plan card, honest not-configured state", async ({ page }) => {

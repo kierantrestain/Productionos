@@ -9,7 +9,7 @@ import QRCode from "qrcode";
 import { AlignLeft, Calculator, Copy, Eye, GripVertical, Heading, Image as ImageIcon, Link2, Minus, PanelTop, Plus, Rows3, Send, Trash2, Users } from "lucide-react";
 import type { ViewConfig } from "@/db/schema";
 import type { ClientField } from "@/components/platform/types";
-import { isBlock, isCondGroup, type CondOp, type FormCond, type FormCondGroup, type FormCondLeaf, type FormItem } from "@/lib/platform/form-logic";
+import { formClosed, isBlock, isCondGroup, type CondOp, type FormCond, type FormCondGroup, type FormCondLeaf, type FormItem } from "@/lib/platform/form-logic";
 import { FormRenderer, type FormApi, type RenderForm } from "./form-renderer";
 import * as A from "@/app/form-designer-actions";
 
@@ -102,6 +102,7 @@ export function FormDesigner({ viewId, viewName, config, onConfig, canEdit, colo
         <button type="button" className={`p-tbtn ${showPreview ? "on-blue" : ""}`} onClick={() => setShowPreview((x) => !x)}><Eye size={14} />Preview</button>
         <button type="button" className="p-tbtn on-blue" disabled={!data?.draftDiffers} onClick={async () => { const r = await A.publishFormAction(viewId); setMsg(r.ok ? `Published v${r.data.version}.` : r.error); loadData(); }}><Send size={14} />Publish</button>
       </div>
+      {formClosed(cfg as never) && <p className="fb-closed" role="status" style={{ margin: 0 }}>This form is closed. People with the link see a closed message.</p>}
       {msg && <p role="status" className="fd-msg">{msg}<button type="button" aria-label="Dismiss" onClick={() => setMsg("")}>×</button></p>}
       {tab === "build" && (
         <div className={`fd-grid ${showPreview ? "with-preview" : ""}`}>
